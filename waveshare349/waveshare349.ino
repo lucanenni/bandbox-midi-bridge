@@ -56,7 +56,7 @@ class WsUi : public BridgeUi {
     const char *bs = s.ble == B_CONNECTED ? "AMP OK" : s.ble == B_FOUND ? "connecting" : "scanning";
     lv_label_set_text_fmt(lblTop, "%s  P%02d   BLE %s   USB %s", s.pageName, s.presetNo, bs, s.usbSeen ? "ok" : "-");
     lv_label_set_text(lblEvent, s.lastEvent.c_str());
-    if (!debug && s.page >= 2) lv_label_set_text(lblInfo, s.pageText.c_str());
+    if (!debug && s.page >= PG_STOMP) lv_label_set_text(lblInfo, s.pageText.c_str());
     else if (!debug) lv_label_set_text_fmt(lblInfo, "%s", s.presetName.c_str());
     else lv_label_set_text_fmt(lblInfo, "%s ch%u | %s", s.ampName.c_str(), s.ampChannel, s.logCount ? s.log[s.logCount - 1].c_str() : "-");
     for (int i = 0; i < 4; i++) lv_label_set_text(btnLbl[i], s.labels[i]);

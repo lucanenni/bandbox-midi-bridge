@@ -69,7 +69,7 @@ static void dlog(const char *fmt, ...) {
 // connecting and checking for the amp's service; rejected addresses are remembered, the first accepted one is pinned in flash.
 static bool foundUnnamed = false;
 static std::string rejected[16]; static int rejectedN = 0; static std::string pinnedAddr;
-static BridgeSettings settings = {true, EXPR_INVERT, 0, 2, 0, false, false};
+static BridgeSettings settings = {true, EXPR_INVERT, 3, 2, 0, false, false};
 static bool isRejected(const std::string &a) { for (int i = 0; i < rejectedN && i < 16; i++) if (rejected[i] == a) return true; return false; }
 class ScanCb : public NimBLEScanCallbacks {
   void onResult(const NimBLEAdvertisedDevice *d) override {
@@ -247,6 +247,11 @@ static bool send(const uint8_t *f, size_t n) {
 }
 
 // ---- actions -----------------------------------------------------------------------------
+// Effect slot an action toggles: the Stomp page keys are fixed (COM 1, MOD 5, DLY 6), the Effects page keys follow the bank.
+static int fxSlotOf(Action a) {
+  return a == ACT_FX_COM ? 1 : a == ACT_FX_MOD ? 5 : a == ACT_FX_DLY ? 6 : fxBank * 4 + (a - ACT_FX_SLOT_A);
+}
+
 // Next/previous preset: all 1..27, or only the amp's favourites when that setting is on and the list is known.
 static int stepPreset(int dir) {
   if (settings.favOnly && favCount > 0) {
@@ -310,18 +315,23 @@ static void doAction(Action a) {
       const uint8_t *src = boostOn ? BOOST_ON : BOOST_OFF; size_t len = boostOn ? sizeof BOOST_ON : sizeof BOOST_OFF;
       if (!len) { lastEvent = "boost: not set"; dirty = true; return; }
       lastEvent = boostOn ? "boost on" : "boost off"; send(src, len); dirty = true; return; }
-    case ACT_PAGE_TOGGLE: page = PAGE_TOUCH_ONLY[page] ? 0 : page ^ 1; lastEvent = String("page ") + PAGE_NAMES[page]; dirty = true; return;
+    case ACT_PAGE_TOGGLE: {  // next pedal page (PRESETS -> LOOPER -> STOMP -> ...); from a touch-only page back to PRESETS
+      int pg = PAGE_TOUCH_ONLY[page] ? PAGE_COUNT - 1 : page;
+      do pg = (pg + 1) % PAGE_COUNT; while (PAGE_TOUCH_ONLY[pg]);
+      page = pg; lastEvent = String("page ") + PAGE_NAMES[page]; dirty = true;
+      if ((page == PG_STOMP) && !fxp.valid && !fxReqAt) fxReqAt = millis() + 50;
+      return; }
     case ACT_PAGE_NEXT:
       page = (page + 1) % PAGE_COUNT; lastEvent = String("page ") + PAGE_NAMES[page]; dirty = true;
-      if (page == 3 && !fxp.valid) fxReqAt = millis() + 50;
+      if ((page == PG_STOMP || page == PG_EFFECTS) && !fxp.valid && !fxReqAt) fxReqAt = millis() + 50;
       return;
     case ACT_PRACTICE_TARGET: practiceTarget ^= 1; practicePollStep = 0; lastEvent = practiceTarget ? "metronome" : "drum"; dirty = true; return;
     case ACT_FAV_TOGGLE:
       settings.favOnly = !settings.favOnly; bridgeSaveSettings();
       lastEvent = settings.favOnly ? (favCount ? "prev/next: favourites" : "favourites: list not read") : "prev/next: all"; dirty = true; return;
     case ACT_FX_BANK: fxBank ^= 1; lastEvent = fxBank ? "effects CAB MOD DLY RVB" : "effects GAT COM WAH AMP"; dirty = true; return;
-    case ACT_FX_SLOT_A: case ACT_FX_SLOT_B: case ACT_FX_SLOT_C: case ACT_FX_SLOT_D: {
-      int slot = fxBank * 4 + (a - ACT_FX_SLOT_A);
+    case ACT_FX_SLOT_A: case ACT_FX_SLOT_B: case ACT_FX_SLOT_C: case ACT_FX_SLOT_D: case ACT_FX_COM: case ACT_FX_MOD: case ACT_FX_DLY: {
+      int slot = fxSlotOf(a);
       if (!fxp.valid || !fxp.slots[slot].present) {  // no data for this slot: read the preset detail again
         lastEvent = String(fx::slotKey(slot)) + (fxp.valid ? ": no effect" : ": reading preset"); dirty = true;
         if (!fxp.valid) fxReqAt = millis() + 50;
@@ -397,16 +407,29 @@ static void loadSettings() {
   Preferences pr; if (!pr.begin("bridge", true)) return;
   settings.exprEnabled = pr.getBool("exprOn", settings.exprEnabled);
   settings.exprInvert = pr.getBool("exprInv", settings.exprInvert);
-  settings.exprTarget = pr.getUChar("exprTgt", settings.exprTarget) % 3; settings.exprFxSlot = pr.getUChar("exprSlot", settings.exprFxSlot) % fx::SLOTS;
+  settings.exprTarget = pr.getUChar("exprTgt", settings.exprTarget) % 4; settings.exprFxSlot = pr.getUChar("exprSlot", settings.exprFxSlot) % fx::SLOTS;
   settings.exprFxParam = pr.getUChar("exprPar", settings.exprFxParam) % fx::MAX_PARAMS;
   settings.favOnly = pr.getBool("favOnly", settings.favOnly); settings.anonScan = pr.getBool("anon", settings.anonScan);
   pinnedAddr = pr.getString("anonAddr", "").c_str(); pr.end();
 }
 
-static int exprRaw = -1, exprSent = -1; static uint32_t exprMs = 0;  // pedal position 0..127 (after invert) waiting to be sent; exprSent = last quantized value sent
+// exprRaw: pedal position 0..127 (after invert); exprNew: it moved since the last send (a target change alone sends nothing); exprSent: last value sent
+static int exprRaw = -1, exprSent = -1; static bool exprNew = false; static uint32_t exprMs = 0;
 
+// Auto expression target: the WAH slot (slot 2: Auto-Wah, Touch-Wah or Precision Drive) when the preset has one, else the guitar level.
+// Parameter: Freq for the wahs, Drive for Precision Drive, otherwise the first parameter.
+static const int WAH_SLOT = 2;
+static int autoParamIndex(const fx::Slot &s) {
+  int n = fx::paramCount(s), drive = -1;
+  for (int i = 0; i < n; i++) {
+    const FxParamInfo *pi = fx::paramInfo(s, i);
+    if (pi && pi->name && !strcmp(pi->name, "Freq")) return i;
+    if (pi && pi->name && !strcmp(pi->name, "Drive")) drive = i;
+  }
+  return drive >= 0 ? drive : 0;
+}
 static int fxParamCount(int slot) { int c = fx::paramCount(fxp.slots[slot]); return c > 0 ? c : 1; }
-static const char *exprTargetName() { return settings.exprTarget == 0 ? "LEVEL" : settings.exprTarget == 1 ? "MUSIC" : "FX"; }
+static const char *exprTargetName() { static const char *n[4] = {"LEVEL", "MUSIC", "FX", "AUTO"}; return n[settings.exprTarget & 3]; }
 
 int bridgeSettingCount() { return 7; }
 String bridgeSettingName(int i) {
@@ -431,7 +454,7 @@ void bridgeSettingCycle(int i) {
   switch (i) {
     case 0: settings.exprEnabled = !settings.exprEnabled; break;
     case 1: settings.exprInvert = !settings.exprInvert; break;
-    case 2: settings.exprTarget = (settings.exprTarget + 1) % 3; break;
+    case 2: settings.exprTarget = (settings.exprTarget + 1) % 4; break;
     case 3: settings.exprFxSlot = (settings.exprFxSlot + 1) % fx::SLOTS; settings.exprFxParam = 0; break;
     case 4: settings.exprFxParam = (settings.exprFxParam + 1) % (fxp.valid ? fxParamCount(settings.exprFxSlot) : 1); break;
     case 5: settings.favOnly = !settings.favOnly; break;
@@ -451,7 +474,7 @@ static void pollMidi() {
     else if (cin == 0xC) { k = M_PC; press = true; }
     else if (cin == 0x9) { k = M_NOTE; press = d2 > 0; }
     else continue;
-    if (cin == 0xB && d1 == EXPR_CC) { if (settings.exprEnabled) exprRaw = settings.exprInvert ? 127 - d2 : d2; continue; }  // not logged: streams
+    if (cin == 0xB && d1 == EXPR_CC) { if (settings.exprEnabled) { exprRaw = settings.exprInvert ? 127 - d2 : d2; exprNew = true; } continue; }  // not logged: streams
     dlog("MIDI %X %02X %02X", cin, d1, d2);
     if (k == M_CC && d1 == 100 && d2 == 127) { uint8_t r[10]; send(r, bandbox::readFeature(r, bandbox::F_TUNER)); dlog("read 3100"); }
     // debug reads (harmless): CC101 v = page_in_use(page v: 1 tuner,2 looper,3 drum,4 metronome); CC105 v = read feature 0x3100+v
@@ -477,8 +500,8 @@ static const char *actionLabel(Action a) {
     case ACT_PRACTICE_PLAY: return (practiceTarget ? metroOn : drumOn) ? "Stop" : "Start";
     case ACT_PRACTICE_BPM_DOWN: return "BPM-"; case ACT_PRACTICE_BPM_UP: return "BPM+";
     case ACT_PRACTICE_OPTION: return practiceTarget ? "Meter" : "Style";
-    case ACT_FX_SLOT_A: case ACT_FX_SLOT_B: case ACT_FX_SLOT_C: case ACT_FX_SLOT_D: {
-      static char lb[4][8]; int i = a - ACT_FX_SLOT_A, slot = fxBank * 4 + i;
+    case ACT_FX_SLOT_A: case ACT_FX_SLOT_B: case ACT_FX_SLOT_C: case ACT_FX_SLOT_D: case ACT_FX_COM: case ACT_FX_MOD: case ACT_FX_DLY: {
+      static char lb[8][8]; int i = a == ACT_FX_COM ? 4 : a == ACT_FX_MOD ? 5 : a == ACT_FX_DLY ? 6 : a - ACT_FX_SLOT_A, slot = fxSlotOf(a);
       if (!fxp.valid || !fxp.slots[slot].present) snprintf(lb[i], sizeof lb[i], "%s-", fx::slotKey(slot));
       else if (fxp.slots[slot].active()) snprintf(lb[i], sizeof lb[i], "%s+", fx::slotKey(slot));
       else { const char *k = fx::slotKey(slot); snprintf(lb[i], sizeof lb[i], "%c%c%c-", k[0] + 32, k[1] + 32, k[2] + 32); }
@@ -514,8 +537,15 @@ static void drawNow() {
     s.fxRow[i] = String(fx::slotKey(slot)) + " " + (has ? fx::modelName(fxp.slots[slot]) : "-");
     s.fxRowOn[i] = has && fxp.slots[slot].active();
   }
-  if (page == 2) s.pageText = String(s.practiceTarget) + (s.practiceOn ? " ON  " : " OFF  ") + (s.practiceBpm ? String(s.practiceBpm) : String("---")) + " bpm  " + s.practiceOption;
-  else if (page == 3) { s.pageText = fxp.valid ? String(fxp.name) + ": " : String("reading preset... "); for (int i = 0; i < 4; i++) s.pageText += s.fxRow[i] + (s.fxRowOn[i] ? " on" : " off") + (i < 3 ? " | " : ""); }
+  { static const int stompSlots[3] = {1, 5, 6};
+    for (int i = 0; i < 3; i++) {
+      int slot = stompSlots[i]; bool has = fxp.valid && fxp.slots[slot].present;
+      s.stompRow[i] = String(fx::slotKey(slot)) + " " + (has ? fx::modelName(fxp.slots[slot]) : "-");
+      s.stompOn[i] = has && fxp.slots[slot].active();
+    } }
+  if (page == PG_PRACTICE) s.pageText = String(s.practiceTarget) + (s.practiceOn ? " ON  " : " OFF  ") + (s.practiceBpm ? String(s.practiceBpm) : String("---")) + " bpm  " + s.practiceOption;
+  else if (page == PG_STOMP) { s.pageText = fxp.valid ? String(fxp.name) + ": " : String("reading preset... "); for (int i = 0; i < 3; i++) s.pageText += s.stompRow[i] + (s.stompOn[i] ? " on" : " off") + (i < 2 ? " | " : ""); }
+  else if (page == PG_EFFECTS) { s.pageText = fxp.valid ? String(fxp.name) + ": " : String("reading preset... "); for (int i = 0; i < 4; i++) s.pageText += s.fxRow[i] + (s.fxRowOn[i] ? " on" : " off") + (i < 3 ? " | " : ""); }
   else s.pageText = String("music ") + (musicVol >= 0 ? String(musicVol) : String("--")) + "/32   pitch " + (pitchKnown ? String(pitch) : String("--"));
   for (int i = 0; i < 4; i++) s.labels[i] = actionLabel(PAGES[page][i]);
   s.logCount = logN; for (int i = 0; i < logN; i++) s.log[i] = logLines[i];
@@ -544,8 +574,8 @@ void bridgeLoop() {
   int t = ui->pollTouch();
   if (t >= 0 && t < 4) onKey(t, true);
   else if (t == 5) doAction(ACT_PAGE_NEXT);
-  else if (t == 6 && page == 2) doAction(ACT_PRACTICE_TARGET);
-  else if (t == 6 && page == 3) doAction(ACT_FX_BANK);
+  else if (t == 6 && page == PG_PRACTICE) doAction(ACT_PRACTICE_TARGET);
+  else if (t == 6 && page == PG_EFFECTS) doAction(ACT_FX_BANK);
   else if (t == -2) dirty = true;  // UI changed its own view (debug screen toggle)
   if (bleState == B_FOUND) {
     drawNow();
@@ -555,24 +585,33 @@ void bridgeLoop() {
     startScan();
   }
   if (tunerOn && millis() - tunerMs > 10000) { tunerOn = false; lastEvent = "tuner stopped (no data)"; dlog("EXIT: no data 10s"); }
-  if (exprRaw >= 0 && millis() - exprMs >= EXPR_MIN_INTERVAL_MS && bleState == B_CONNECTED) {
-    int q = settings.exprTarget == 2 ? exprRaw : (exprRaw * bandbox::MIXER_STEPS + 63) / 127;  // level/music 0..32, effect parameter 0..127
+  if (exprRaw >= 0 && exprNew && millis() - exprMs >= EXPR_MIN_INTERVAL_MS && bleState == B_CONNECTED) {
+    exprNew = false;
+    // effective target: 0 level, 1 music, 2 effect parameter (slot / parameter index)
+    int tgt = settings.exprTarget, slot = settings.exprFxSlot, pidx = settings.exprFxParam;
+    if (tgt == 3) {
+      bool wah = fxp.valid && fxp.slots[WAH_SLOT].present;
+      tgt = wah ? 2 : 0; slot = WAH_SLOT; pidx = wah ? autoParamIndex(fxp.slots[WAH_SLOT]) : 0;
+    }
+    static int lastTgt = -1, lastSlot = -1, lastPidx = -1, lastPreset = -1;
+    if (tgt != lastTgt || slot != lastSlot || pidx != lastPidx || (int)fxp.presetId != lastPreset) { exprSent = -1; lastTgt = tgt; lastSlot = slot; lastPidx = pidx; lastPreset = fxp.presetId; }
+    int q = tgt == 2 ? exprRaw : (exprRaw * bandbox::MIXER_STEPS + 63) / 127;  // level/music 0..32, effect parameter 0..127
     if (q != exprSent) {
       uint8_t v[96]; exprMs = millis(); exprSent = q;
-      if (settings.exprTarget == 0) {
+      if (tgt == 0) {
         if (send(v, bandbox::channelLevel(v, ampChannel, EXPR_INPUT_TYPE, q))) { lastEvent = String("vol ") + q; dirty = true; }
-      } else if (settings.exprTarget == 1) {
+      } else if (tgt == 1) {
         toolsActMs = millis(); musicVol = q;
         if (send(v, bandbox::frame1(v, 0x2D42, q))) { lastEvent = String("music ") + q; dirty = true; }
       } else {
-        fx::Slot &s = fxp.slots[settings.exprFxSlot];
-        const FxParamInfo *pi = fxp.valid && s.present ? fx::paramInfo(s, settings.exprFxParam) : nullptr;
+        fx::Slot &s = fxp.slots[slot];
+        const FxParamInfo *pi = fxp.valid && s.present ? fx::paramInfo(s, pidx) : nullptr;
         int k = -1; if (pi) for (int i = 0; i < s.count; i++) if (s.params[i].id == pi->id) k = i;
-        if (k < 0) { if (!fxp.valid) fxReqAt = fxReqAt ? fxReqAt : millis() + 50; }
+        if (k < 0) { if (!fxp.valid && !fxReqAt) fxReqAt = millis() + 50; }
         else {
           float val = pi->wireMin + (pi->wireMax - pi->wireMin) * q / 127.0f;
           s.params[k].value = val;
-          if (send(v, fx::paramFrame(v, ampChannel, fxp.presetId, s, pi->id, val))) { lastEvent = String(fx::slotKey(settings.exprFxSlot)) + " " + (pi->name ? pi->name : "param") + " " + (int)val; dirty = true; }
+          if (send(v, fx::paramFrame(v, ampChannel, fxp.presetId, s, pi->id, val))) { lastEvent = String(fx::slotKey(slot)) + " " + (pi->name ? pi->name : "param") + " " + (int)val; dirty = true; }
         }
       }
     }
@@ -587,17 +626,17 @@ void bridgeLoop() {
   if (fxReqAt && millis() >= fxReqAt && bleState == B_CONNECTED && !tunerOn) {  // saved detail of the current preset
     fxReqAt = 0; uint8_t q[16]; send(q, bandbox::frame1(q, fx::F_DETAIL_QUERY, presetNo));
   }
-  if (page == 4 && !tunerOn && bleState == B_CONNECTED && millis() - toolsPollMs >= 400) {  // follow the amp's music volume and pitch
+  if (page == PG_TOOLS && !tunerOn && bleState == B_CONNECTED && millis() - toolsPollMs >= 400) {  // follow the amp's music volume and pitch
     toolsPollMs = millis(); uint8_t q[16];
     send(q, bandbox::readFeature(q, toolsPollStep ? 0x30C1 : 0x2D42)); toolsPollStep ^= 1;
   }
-  if (page == 1 && !tunerOn && bleState == B_CONNECTED && millis() - loopPollMs >= 250) {  // follow the amp's own looper state
+  if (page == PG_LOOPER && !tunerOn && bleState == B_CONNECTED && millis() - loopPollMs >= 250) {  // follow the amp's own looper state
     loopPollMs = millis(); uint8_t q[16];
     static const uint16_t pf[3] = {0x3140, 0x3145, 0x3148};
     send(q, bandbox::readFeature(q, pf[loopPollStep])); loopPollStep = (loopPollStep + 1) % 3;
     dirty = true;
   }
-  if (page == 2 && !tunerOn && bleState == B_CONNECTED && millis() - practicePollMs >= 300) {  // follow the amp's own drum/metronome state
+  if (page == PG_PRACTICE && !tunerOn && bleState == B_CONNECTED && millis() - practicePollMs >= 300) {  // follow the amp's own drum/metronome state
     practicePollMs = millis(); uint8_t q[16];
     static const uint16_t df[3] = {bandbox::F_DRUM_ON, bandbox::F_DRUM_BPM, bandbox::F_DRUM_PATTERN};
     static const uint16_t mf[3] = {bandbox::F_METRO_ON, bandbox::F_METRO_BPM, bandbox::F_METRO_METER};

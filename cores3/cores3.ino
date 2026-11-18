@@ -24,7 +24,7 @@ class M5Ui : public BridgeUi {
     }
     if (t.y < 40 && t.x > w - 50) { settingsView = true; return -2; }
     if (curPage >= 0 && t.y >= 24 && t.y < 44 && t.x < w - 50) return 5;   // tap the page name: next page
-    if ((curPage == 2 || curPage == 3) && t.y >= 44 && t.y < h - 70) return 6;  // practice / effects: tap the middle to switch drum-metronome or effect bank
+    if ((curPage == PG_PRACTICE || curPage == PG_EFFECTS) && t.y >= 44 && t.y < h - 70) return 6;  // practice / effects: tap the middle to switch drum-metronome or effect bank
     if (t.y < h - 70) return -1;
     int k = t.x / (w / 5);
     if (k == 4) { debug = !debug; return -2; }
@@ -90,7 +90,7 @@ class M5Ui : public BridgeUi {
     auto &d = canvas;
     d.fillScreen(TFT_BLACK); d.setTextColor(TFT_WHITE);
     const char *bs = s.ble == B_CONNECTED ? "AMP OK" : s.ble == B_FOUND ? "connecting" : "scanning";
-    if (!debug && s.page == 2) {
+    if (!debug && s.page == PG_PRACTICE) {
       d.setTextSize(2); d.setCursor(4, 4);
       d.setTextColor(s.ble == B_CONNECTED ? TFT_GREEN : TFT_YELLOW); d.printf("BLE %s", bs);
       d.setTextColor(s.usbSeen ? TFT_GREEN : TFT_RED); d.printf("  USB %s", s.usbSeen ? "ok" : "-");
@@ -102,7 +102,7 @@ class M5Ui : public BridgeUi {
       d.setTextSize(2); d.setTextColor(TFT_LIGHTGREY); d.setCursor(w - 100, 112); d.print("bpm");
       d.setCursor(4, 144); d.print(s.practiceOption.c_str());
       d.setTextSize(1); d.setTextColor(TFT_DARKGREY); d.setCursor(4, 164); d.print("tap here: drum / metronome");
-    } else if (!debug && s.page == 3) {
+    } else if (!debug && s.page == PG_EFFECTS) {
       d.setTextSize(2); d.setCursor(4, 4);
       d.setTextColor(s.ble == B_CONNECTED ? TFT_GREEN : TFT_YELLOW); d.printf("BLE %s", bs);
       d.setTextColor(s.usbSeen ? TFT_GREEN : TFT_RED); d.printf("  USB %s", s.usbSeen ? "ok" : "-");
@@ -114,7 +114,18 @@ class M5Ui : public BridgeUi {
         d.setTextColor(s.fxRowOn[i] ? TFT_WHITE : TFT_LIGHTGREY); d.setCursor(24, y); d.print(s.fxRow[i].c_str());
       }
       d.setTextSize(1); d.setTextColor(TFT_DARKGREY); d.setCursor(4, 164); d.print("tap here: other bank");
-    } else if (!debug && s.page == 4) {
+    } else if (!debug && s.page == PG_STOMP) {
+      d.setTextSize(2); d.setCursor(4, 4);
+      d.setTextColor(s.ble == B_CONNECTED ? TFT_GREEN : TFT_YELLOW); d.printf("BLE %s", bs);
+      d.setTextColor(s.usbSeen ? TFT_GREEN : TFT_RED); d.printf("  USB %s", s.usbSeen ? "ok" : "-");
+      d.setTextColor(TFT_CYAN); d.setCursor(4, 28); d.print(s.pageName);
+      d.setTextColor(TFT_LIGHTGREY); d.print("  "); d.print(s.fxValid ? s.presetName.c_str() : "reading...");
+      for (int i = 0; i < 3; i++) {
+        int y = 56 + i * 34;
+        d.setTextSize(3); d.setTextColor(s.stompOn[i] ? TFT_GREEN : TFT_DARKGREY); d.setCursor(4, y); d.print(s.stompOn[i] ? "*" : " ");
+        d.setTextSize(2); d.setTextColor(s.stompOn[i] ? TFT_WHITE : TFT_LIGHTGREY); d.setCursor(32, y + 4); d.print(s.stompRow[i].c_str());
+      }
+    } else if (!debug && s.page == PG_TOOLS) {
       d.setTextSize(2); d.setCursor(4, 4);
       d.setTextColor(s.ble == B_CONNECTED ? TFT_GREEN : TFT_YELLOW); d.printf("BLE %s", bs);
       d.setTextColor(s.usbSeen ? TFT_GREEN : TFT_RED); d.printf("  USB %s", s.usbSeen ? "ok" : "-");
@@ -125,7 +136,7 @@ class M5Ui : public BridgeUi {
       d.setTextSize(2); d.setTextColor(TFT_WHITE); d.setCursor(4, 116); d.print("Pitch shift");
       d.setTextSize(4); d.setTextColor(TFT_YELLOW); d.setCursor(4, 136);
       if (s.pitchKnown) d.printf("%+d", s.pitch); else d.print("--");
-    } else if (!debug && s.page == 1) {
+    } else if (!debug && s.page == PG_LOOPER) {
       d.setTextSize(2); d.setCursor(4, 4);
       d.setTextColor(s.ble == B_CONNECTED ? TFT_GREEN : TFT_YELLOW); d.printf("BLE %s", bs);
       d.setTextColor(s.usbSeen ? TFT_GREEN : TFT_RED); d.printf("  USB %s", s.usbSeen ? "ok" : "-");

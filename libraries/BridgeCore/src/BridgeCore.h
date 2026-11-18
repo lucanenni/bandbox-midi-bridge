@@ -4,9 +4,11 @@
 #include <Arduino.h>
 
 enum BleState { B_SCAN, B_FOUND, B_CONNECTED };
+// Page order (keep in step with PAGES in config.h). Pages from PG_PRACTICE on are touch only.
+enum PageId { PG_PRESETS, PG_LOOPER, PG_STOMP, PG_PRACTICE, PG_EFFECTS, PG_TOOLS };
 
 struct BridgeStatus {
-  int page;                 // 0 presets, 1 looper, 2 practice, 3 effects, 4 tools (2..4 touch only)
+  int page;                 // PageId
   const char *pageName;
   int presetNo;
   BleState ble;
@@ -26,6 +28,8 @@ struct BridgeStatus {
   int practiceBpm;                // 0 = not read yet
   String practiceOption;          // drum style or metronome meter
   String pageText;                // one-line summary of pages 2..4 for small displays
+  String stompRow[3];             // stomp page: COM, MOD, DLY as "KEY model"
+  bool stompOn[3];
   int fxBank;                     // effects page: 0 = GAT COM WAH AMP, 1 = CAB MOD DLY RVB
   String fxRow[4];                // "KEY model" of the four slots shown; "KEY -" when the preset has none or is not read yet
   bool fxRowOn[4];
@@ -49,7 +53,7 @@ class BridgeUi {
 struct BridgeSettings {
   bool exprEnabled;   // expression pedal (CC EXPR_CC) active
   bool exprInvert;    // flip the pedal direction
-  uint8_t exprTarget; // 0 guitar channel level, 1 backing-music volume, 2 one effect parameter
+  uint8_t exprTarget; // 0 guitar channel level, 1 backing-music volume, 2 one effect parameter, 3 auto (WAH-slot effect if the preset has one, else level)
   uint8_t exprFxSlot; // effect slot 0..7 for target 2
   uint8_t exprFxParam;// parameter index (position in that model's parameter list) for target 2
   bool favOnly;       // preset prev/next only steps through the amp's favourites
