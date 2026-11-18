@@ -272,8 +272,8 @@ static void pollMidi() {
     if (k == M_CC && d1 == 107 && d2 == 127) { uint8_t r[16]; send(r, bandbox::frame1(r, 0x3441, ampChannel)); dlog("read preset"); }
     if (k == M_CC && d1 == 105 && d2 <= 127) { uint8_t r[10]; send(r, bandbox::readFeature(r, 0x3100 + d2)); dlog("read 31%02X", d2); }
     if (k == M_CC && d1 == 119 && d2 == 127) { dlog("rebooting to download mode"); delay(300); usb_persist_restart(RESTART_BOOTLOADER); }
-    if (!press) continue;
-    for (const auto &m : INPUT_MAP) if (m.kind == k && m.number == d1) { onPedalKey(m.key); break; }
+    for (const auto &m : INPUT_MAP)
+      if (m.kind == k && m.number == d1 && (press || (m.anyValue && k == M_CC))) { onPedalKey(m.key); break; }
   }
 }
 

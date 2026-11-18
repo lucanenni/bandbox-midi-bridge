@@ -17,13 +17,16 @@ static const Action PAGES[2][4] = {
 };
 static const char *PAGE_NAMES[2] = {"PRESETS", "LOOPER"};
 
-// Incoming USB-MIDI message -> pedal key. Any channel. A CC counts as a press when value > 0.
-// Defaults match the pedal's built-in looper mode (CC 20..23) and Program Switch (PC 0..3).
+// Incoming USB-MIDI message -> pedal key. Any channel. A CC counts as a press when value > 0, unless anyValue is set
+// (then any value counts, including 0). Defaults match the pedal's built-in looper mode (CC 20..23), Program Switch
+// (PC 0..3) and CC Switch mode (bank 1: CC 0..3, always value 0). Other CC Switch banks (CC 4..127) are not mapped:
+// CC 7 is the expression pedal and CC 20..24 collide with looper mode, where value 0 is a release.
 enum MidiKind : uint8_t { M_CC, M_PC, M_NOTE };
-struct InMap { MidiKind kind; uint8_t number; uint8_t key; };
+struct InMap { MidiKind kind; uint8_t number; uint8_t key; bool anyValue = false; };
 static const InMap INPUT_MAP[] = {
   {M_CC, 20, 0}, {M_CC, 21, 1}, {M_CC, 22, 2}, {M_CC, 23, 3},
   {M_PC, 0, 0},  {M_PC, 1, 1},  {M_PC, 2, 2},  {M_PC, 3, 3},
+  {M_CC, 0, 0, true}, {M_CC, 1, 1, true}, {M_CC, 2, 2, true}, {M_CC, 3, 3, true},  // CC Switch mode, bank 1
   {M_CC, 24, 4},  // key index 4 = page toggle (e.g. long press of D)
 };
 

@@ -21,7 +21,7 @@ The Chocolate sends MIDI over USB; the ESP32 turns it into the BandBox's BLE con
 | Boost | dropped: frame never found, not planned |
 
 ## Pedal setup
-Set the Chocolate Plus to **mode 4** (looper mode): the keys send CC 20..23 with 127 on press and 0 on release. Program Switch mode (PC 0..3) is also mapped but untested. Set the TRS input to send **CC 7** with values 0..127. All mapping is in `libraries/BridgeCore/src/config.h`.
+Set the Chocolate Plus to **mode 4** (looper mode): the keys send CC 20..23 with 127 on press and 0 on release. Program Switch mode (PC 0..3) is also mapped but untested, and so is CC Switch mode, bank 1 (CC 0..3, value 0 counts as a press). Set the TRS input to send **CC 7** with values 0..127. All mapping is in `libraries/BridgeCore/src/config.h`.
 
 Default pages (keys A..D):
 
