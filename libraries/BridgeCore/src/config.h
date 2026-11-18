@@ -8,14 +8,22 @@ enum Action : uint8_t {
   ACT_LOOP_PLAY_PAUSE,  // toggle: play <-> pause
   ACT_LOOP_UNDO_CLEAR,  // press = undo, second press within CLEAR_WINDOW_MS = clear
   ACT_LOOP_UNDO, ACT_LOOP_CLEAR, ACT_PAGE_TOGGLE,
+  ACT_PRACTICE_PLAY,      // start/stop the selected practice tool (drum machine or metronome)
+  ACT_PRACTICE_BPM_DOWN, ACT_PRACTICE_BPM_UP,
+  ACT_PRACTICE_OPTION,    // next drum style / next metronome meter
 };
 
 // Pedal key (0..3 = A..D) -> action, per page.
-static const Action PAGES[2][4] = {
+static const Action PAGES[3][4] = {
   {ACT_PRESET_PREV,     ACT_PRESET_NEXT,      ACT_TUNER,           ACT_PAGE_TOGGLE},
   {ACT_LOOP_REC_STOP,   ACT_LOOP_PLAY_PAUSE,  ACT_LOOP_UNDO_CLEAR, ACT_PAGE_TOGGLE},
+  {ACT_PRACTICE_PLAY,   ACT_PRACTICE_BPM_DOWN, ACT_PRACTICE_BPM_UP, ACT_PRACTICE_OPTION},
 };
-static const char *PAGE_NAMES[2] = {"PRESETS", "LOOPER"};
+static const char *PAGE_NAMES[3] = {"PRESETS", "LOOPER", "PRACTICE"};
+// Pages whose keys answer to the touch screen only (no MIDI from the pedal is mapped to them). The pedal's page-toggle key
+// (INPUT_MAP key 4) always cycles PRESETS <-> LOOPER, and returns from a touch-only page to PRESETS.
+static const bool PAGE_TOUCH_ONLY[3] = {false, false, true};
+static const int PRACTICE_BPM_STEP = 5;
 
 // Incoming USB-MIDI message -> pedal key. Any channel. A CC counts as a press when value > 0, unless anyValue is set
 // (then any value counts, including 0). Defaults match the pedal's built-in looper mode (CC 20..23), Program Switch

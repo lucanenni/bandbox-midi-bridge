@@ -13,6 +13,11 @@ constexpr uint16_t F_LOOPER_CTRL = 0x3140;   // 01 rec, 00 stop, 04 undo, 05 cle
 constexpr uint16_t F_LOOPER_PLAY = 0x3145;   // 03 play, 02 pause
 constexpr uint16_t F_PRESET = 0x3442;        // [channel, preset 1..27]
 
+// Practice tools (feature IDs and ranges from bandbox-studio's onboard_controls.py; the tempo write is confirmed on a Trio).
+constexpr uint16_t F_DRUM_ON = 0x3000, F_DRUM_BPM = 0x3001, F_DRUM_PATTERN = 0x3002;   // bool, 30..240, 4..15
+constexpr uint16_t F_METRO_ON = 0x3040, F_METRO_BPM = 0x3041, F_METRO_METER = 0x3042;  // bool, 30..240, 0..3 (2/4 3/4 4/4 6/8)
+constexpr int BPM_MIN = 30, BPM_MAX = 240, DRUM_PATTERN_MIN = 4, DRUM_PATTERN_COUNT = 12, METER_COUNT = 4;
+
 constexpr int PRESETS = 27;
 constexpr uint16_t F_MIXER_LEVEL = 0x3406;   // [channel, input type, level 0..32]
 constexpr int MIXER_STEPS = 32;
@@ -70,5 +75,13 @@ inline size_t looperUndo(uint8_t *out) { return frame1(out, F_LOOPER_CTRL, 0x04)
 inline size_t looperClear(uint8_t *out) { return frame1(out, F_LOOPER_CTRL, 0x05); }
 inline size_t looperPlay(uint8_t *out) { return frame1(out, F_LOOPER_PLAY, 0x03); }
 inline size_t looperPause(uint8_t *out) { return frame1(out, F_LOOPER_PLAY, 0x02); }
+
+inline uint8_t clampBpm(int v) { return v < BPM_MIN ? BPM_MIN : v > BPM_MAX ? BPM_MAX : v; }
+inline size_t drumEnable(uint8_t *out, bool on) { return frame1(out, F_DRUM_ON, on ? 1 : 0); }
+inline size_t drumBpm(uint8_t *out, int bpm) { return frame1(out, F_DRUM_BPM, clampBpm(bpm)); }
+inline size_t drumPattern(uint8_t *out, uint8_t pattern) { return frame1(out, F_DRUM_PATTERN, pattern); }
+inline size_t metronomeEnable(uint8_t *out, bool on) { return frame1(out, F_METRO_ON, on ? 1 : 0); }
+inline size_t metronomeBpm(uint8_t *out, int bpm) { return frame1(out, F_METRO_BPM, clampBpm(bpm)); }
+inline size_t metronomeMeter(uint8_t *out, uint8_t meter) { return frame1(out, F_METRO_METER, meter); }
 
 }  // namespace bandbox

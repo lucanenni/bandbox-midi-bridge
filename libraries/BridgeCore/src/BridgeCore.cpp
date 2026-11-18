@@ -34,6 +34,14 @@ static uint8_t invBuf[1600]; static size_t invLen = 0;
 static uint8_t presetIds[MAX_PRESETS]; static String presetNames[MAX_PRESETS]; static int presetCount = 0;
 static volatile bool needInit = false;
 static float tunerHz = 0; static int tunerString = 0; static uint32_t tunerMs = 0;
+// practice tools (drum machine / metronome), touch-only page; values follow the amp's replies and notifications
+static int practiceTarget = 0;  // 0 drum, 1 metronome
+static bool drumOn = false, metroOn = false;
+static int drumBpm = 0, metroBpm = 0;  // 0 = not read yet
+static uint8_t drumPat = bandbox::DRUM_PATTERN_MIN, metroMeter = 2;
+static uint32_t practiceActMs = 0, practicePollMs = 0; static uint8_t practicePollStep = 0;
+static const char *DRUM_NAMES[bandbox::DRUM_PATTERN_COUNT] = {"blues 1", "blues 2", "country", "funk", "metal", "pop", "punk", "rnb", "reggae", "rock 1", "rock 2", "jazz"};
+static const char *METER_NAMES[bandbox::METER_COUNT] = {"2/4", "3/4", "4/4", "6/8"};
 
 static volatile BleState bleState = B_SCAN;
 static NimBLEAddress foundAddr;
@@ -118,6 +126,17 @@ static void notifyCb(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
       uint32_t now = millis(), gap = now - loopWrapAt;
       if (loopWrapAt && (!loopPeriodMs || (gap > loopPeriodMs * 3 / 4 && gap < loopPeriodMs * 5 / 4))) loopPeriodMs = loopPeriodMs ? (loopPeriodMs + gap) / 2 : gap;
       loopWrapAt = now; loopQuiet = true; dirty = true;
+    }
+    if ((cmd == 1 || cmd == 3) && vl >= 1 && ((feat >= 0x3000 && feat <= 0x3002) || (feat >= 0x3040 && feat <= 0x3042)) && millis() - practiceActMs > 600) {
+      uint8_t v = d[o + 4]; bool changed = false;
+      if (feat == 0x3000 && v <= 1) { changed = drumOn != (v == 1); drumOn = v == 1; }
+      if (feat == 0x3040 && v <= 1) { changed = metroOn != (v == 1); metroOn = v == 1; }
+      if (feat == 0x3001 && v >= bandbox::BPM_MIN && v <= bandbox::BPM_MAX) { changed = drumBpm != v; drumBpm = v; }
+      if (feat == 0x3041 && v >= bandbox::BPM_MIN && v <= bandbox::BPM_MAX) { changed = metroBpm != v; metroBpm = v; }
+      if (feat == 0x3002 && v >= bandbox::DRUM_PATTERN_MIN && v < bandbox::DRUM_PATTERN_MIN + bandbox::DRUM_PATTERN_COUNT) { changed = drumPat != v; drumPat = v; }
+      if (feat == 0x3042 && v < bandbox::METER_COUNT) { changed = metroMeter != v; metroMeter = v; }
+      if (changed) { dirty = true; dlog("practice %04X = %u", feat, v); }
+      loopQuiet = true;
     }
     if (feat == 0x3106 && vl == 10) {
       float f; memcpy(&f, d + o + 4, 4);
@@ -223,16 +242,42 @@ static void doAction(Action a) {
       const uint8_t *src = boostOn ? BOOST_ON : BOOST_OFF; size_t len = boostOn ? sizeof BOOST_ON : sizeof BOOST_OFF;
       if (!len) { lastEvent = "boost: not set"; dirty = true; return; }
       lastEvent = boostOn ? "boost on" : "boost off"; send(src, len); dirty = true; return; }
-    case ACT_PAGE_TOGGLE: page ^= 1; lastEvent = String("page ") + PAGE_NAMES[page]; dirty = true; return;
+    case ACT_PAGE_TOGGLE: page = page == 2 ? 0 : page ^ 1; lastEvent = String("page ") + PAGE_NAMES[page]; dirty = true; return;
+    case ACT_PRACTICE_PLAY: {
+      practiceActMs = millis();
+      bool &on = practiceTarget ? metroOn : drumOn; on = !on;
+      n = practiceTarget ? bandbox::metronomeEnable(f, on) : bandbox::drumEnable(f, on);
+      snprintf(ev, sizeof ev, "%s %s", practiceTarget ? "metro" : "drum", on ? "on" : "off"); break; }
+    case ACT_PRACTICE_BPM_DOWN: case ACT_PRACTICE_BPM_UP: {
+      int &bpm = practiceTarget ? metroBpm : drumBpm;
+      if (!bpm) {  // tempo unknown: read it first rather than guess
+        send(f, bandbox::readFeature(f, practiceTarget ? bandbox::F_METRO_BPM : bandbox::F_DRUM_BPM));
+        lastEvent = "reading tempo"; dirty = true; return;
+      }
+      practiceActMs = millis();
+      bpm = bandbox::clampBpm(bpm + (a == ACT_PRACTICE_BPM_UP ? PRACTICE_BPM_STEP : -PRACTICE_BPM_STEP));
+      n = practiceTarget ? bandbox::metronomeBpm(f, bpm) : bandbox::drumBpm(f, bpm);
+      snprintf(ev, sizeof ev, "%s %d bpm", practiceTarget ? "metro" : "drum", bpm); break; }
+    case ACT_PRACTICE_OPTION:
+      practiceActMs = millis();
+      if (practiceTarget) {
+        metroMeter = (metroMeter + 1) % bandbox::METER_COUNT;
+        n = bandbox::metronomeMeter(f, metroMeter); snprintf(ev, sizeof ev, "meter %s", METER_NAMES[metroMeter]);
+      } else {
+        drumPat = bandbox::DRUM_PATTERN_MIN + (drumPat - bandbox::DRUM_PATTERN_MIN + 1) % bandbox::DRUM_PATTERN_COUNT;
+        n = bandbox::drumPattern(f, drumPat); snprintf(ev, sizeof ev, "style %s", DRUM_NAMES[drumPat - bandbox::DRUM_PATTERN_MIN]);
+      }
+      break;
     default: return;
   }
   lastEvent = ev; send(f, n); dirty = true;
   Serial.println(lastEvent);
 }
 
-static void onPedalKey(int key) {
+static void onKey(int key, bool touch) {
   if (key == 4) { doAction(ACT_PAGE_TOGGLE); return; }  // page toggle key
   if (key < 0 || key > 3) return;
+  if (!touch && PAGE_TOUCH_ONLY[page]) return;          // no pedal mapping on touch-only pages
   uint32_t now = millis();
   if (now - lastKeyMs[key] < DEBOUNCE_MS) return;
   lastKeyMs[key] = now; doAction(PAGES[page][key]);
@@ -273,7 +318,7 @@ static void pollMidi() {
     if (k == M_CC && d1 == 105 && d2 <= 127) { uint8_t r[10]; send(r, bandbox::readFeature(r, 0x3100 + d2)); dlog("read 31%02X", d2); }
     if (k == M_CC && d1 == 119 && d2 == 127) { dlog("rebooting to download mode"); delay(300); usb_persist_restart(RESTART_BOOTLOADER); }
     for (const auto &m : INPUT_MAP)
-      if (m.kind == k && m.number == d1 && (press || (m.anyValue && k == M_CC))) { onPedalKey(m.key); break; }
+      if (m.kind == k && m.number == d1 && (press || (m.anyValue && k == M_CC))) { onKey(m.key, false); break; }
   }
 }
 
@@ -284,7 +329,11 @@ static const char *actionLabel(Action a) {
     case ACT_BOOST: return "Boost"; case ACT_TUNER: return "Tune";
     case ACT_LOOP_REC_STOP: return loopRecording ? "Stop" : loopHasTake ? "Dub" : "Rec"; case ACT_LOOP_PLAY_PAUSE: return loopPlaying ? "Pause" : "Play";
     case ACT_LOOP_UNDO_CLEAR: return "Undo\nClr"; case ACT_LOOP_UNDO: return "Undo";
-    case ACT_LOOP_CLEAR: return "Clear"; case ACT_PAGE_TOGGLE: return "Page"; default: return "-";
+    case ACT_LOOP_CLEAR: return "Clear"; case ACT_PAGE_TOGGLE: return "Page";
+    case ACT_PRACTICE_PLAY: return (practiceTarget ? metroOn : drumOn) ? "Stop" : "Start";
+    case ACT_PRACTICE_BPM_DOWN: return "BPM-"; case ACT_PRACTICE_BPM_UP: return "BPM+";
+    case ACT_PRACTICE_OPTION: return practiceTarget ? "Meter" : "Style";
+    default: return "-";
   }
 }
 
@@ -303,6 +352,11 @@ static void drawNow() {
     uint32_t ph = (loopPlaying || loopRecording) ? (millis() - loopWrapAt) % loopPeriodMs : loopFrozen;
     s.loopPosMs = loopFrozen = ph;
   }
+  s.practiceTarget = practiceTarget ? "METRONOME" : "DRUM";
+  s.practiceOn = practiceTarget ? metroOn : drumOn; s.practiceBpm = practiceTarget ? metroBpm : drumBpm;
+  { int di = drumPat - bandbox::DRUM_PATTERN_MIN; bool dok = di >= 0 && di < bandbox::DRUM_PATTERN_COUNT;
+    s.practiceOption = practiceTarget ? METER_NAMES[metroMeter % bandbox::METER_COUNT] : dok ? DRUM_NAMES[di] : "?"; }
+  s.practiceText = String(s.practiceTarget) + (s.practiceOn ? " ON  " : " OFF  ") + (s.practiceBpm ? String(s.practiceBpm) : String("---")) + " bpm  " + s.practiceOption;
   for (int i = 0; i < 4; i++) s.labels[i] = actionLabel(PAGES[page][i]);
   s.logCount = logN; for (int i = 0; i < logN; i++) s.log[i] = logLines[i];
   dirty = false;
@@ -328,7 +382,10 @@ void bridgeBegin(BridgeUi *u) {
 void bridgeLoop() {
   pollMidi();
   int t = ui->pollTouch();
-  if (t >= 0 && t < 4) onPedalKey(t); else if (t == -2) dirty = true;  // UI changed its own view (debug screen toggle)
+  if (t >= 0 && t < 4) onKey(t, true);
+  else if (t == 5) { page = (page + 1) % 3; lastEvent = String("page ") + PAGE_NAMES[page]; dirty = true; }
+  else if (t == 6 && page == 2) { practiceTarget ^= 1; practicePollStep = 0; lastEvent = practiceTarget ? "metronome" : "drum"; dirty = true; }
+  else if (t == -2) dirty = true;  // UI changed its own view (debug screen toggle)
   if (bleState == B_FOUND) {
     drawNow();
     if (!bleConnect()) { bleState = B_SCAN; startScan(); }
@@ -351,6 +408,12 @@ void bridgeLoop() {
     static const uint16_t pf[3] = {0x3140, 0x3145, 0x3148};
     send(q, bandbox::readFeature(q, pf[loopPollStep])); loopPollStep = (loopPollStep + 1) % 3;
     dirty = true;
+  }
+  if (page == 2 && !tunerOn && bleState == B_CONNECTED && millis() - practicePollMs >= 300) {  // follow the amp's own drum/metronome state
+    practicePollMs = millis(); uint8_t q[16];
+    static const uint16_t df[3] = {bandbox::F_DRUM_ON, bandbox::F_DRUM_BPM, bandbox::F_DRUM_PATTERN};
+    static const uint16_t mf[3] = {bandbox::F_METRO_ON, bandbox::F_METRO_BPM, bandbox::F_METRO_METER};
+    send(q, bandbox::readFeature(q, (practiceTarget ? mf : df)[practicePollStep])); practicePollStep = (practicePollStep + 1) % 3;
   }
   if (hbPending) { hbPending = false; uint8_t h[16]; if (bleState == B_CONNECTED && wChr) wChr->writeValue(h, bandbox::heartbeatReply(h), true); }
   static uint32_t lastDraw = 0;

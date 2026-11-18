@@ -29,6 +29,9 @@ Default pages (keys A..D):
 |---|---|---|---|---|
 | 0 | Pr- | Pr+ | Tune | Page |
 | 1 (Loop) | Rec / Stop | Play / Pause | Undo / Clr | Page |
+| 2 (Practice, touch only) | Start / Stop | BPM- | BPM+ | Style / Meter |
+
+**Practice page** (drum machine and metronome): tap the page name to cycle pages; on this page the four buttons answer to the touch screen only, no pedal MIDI is mapped to it (the pedal's page key still cycles Presets/Looper and returns from Practice). Tap the middle of the screen to switch between drum and metronome. Start/Stop, tempo in steps of 5 (30..240), drum style or metronome meter; state follows the amp, polled every 300 ms. Feature IDs and ranges come from bandbox-studio; **not yet tested on hardware** (the tempo write is confirmed on a Trio there).
 
 Button labels follow the amp's looper state, polled every 250 ms (a loop started from the amp or app is seen too). The progress bar is computed locally from the amp's wrap notifications, see `docs/protocol.md`.
 

@@ -5,6 +5,7 @@
 class M5Ui : public BridgeUi {
   M5Canvas canvas{&M5.Display};
   bool canvasOk = false, debug = false, settingsView = false;
+  int curPage = -1;  // page on screen, -1 while a full-screen view (tuner) covers it
  public:
   void begin() override {
     auto cfg = M5.config(); M5.begin(cfg);
@@ -24,6 +25,8 @@ class M5Ui : public BridgeUi {
       return -1;
     }
     if (t.y < 40 && t.x > w - 50) { settingsView = true; return -2; }
+    if (curPage >= 0 && t.y >= 24 && t.y < 44 && t.x < w - 50) return 5;   // tap the page name: next page
+    if (curPage == 2 && t.y >= 44 && t.y < h - 70) return 6;               // practice: tap the middle to switch drum/metronome
     if (t.y < h - 70) return -1;
     int k = t.x / (w / 5);
     if (k == 4) { debug = !debug; return -2; }
@@ -82,6 +85,7 @@ class M5Ui : public BridgeUi {
     M5.Display.startWrite(); canvas.pushSprite(0, 0); M5.Display.endWrite();
   }
   void draw(const BridgeStatus &s) override {
+    curPage = (s.tunerOn || settingsView) ? -1 : s.page;
     if (s.tunerOn) { drawTuner(s); return; }
     int w = M5.Display.width(), h = M5.Display.height();
     if (!canvasOk) { canvas.setColorDepth(16); canvasOk = canvas.createSprite(w, h) != nullptr; }
@@ -90,7 +94,19 @@ class M5Ui : public BridgeUi {
     auto &d = canvas;
     d.fillScreen(TFT_BLACK); d.setTextColor(TFT_WHITE);
     const char *bs = s.ble == B_CONNECTED ? "AMP OK" : s.ble == B_FOUND ? "connecting" : "scanning";
-    if (!debug && s.page == 1) {
+    if (!debug && s.page == 2) {
+      d.setTextSize(2); d.setCursor(4, 4);
+      d.setTextColor(s.ble == B_CONNECTED ? TFT_GREEN : TFT_YELLOW); d.printf("BLE %s", bs);
+      d.setTextColor(s.usbSeen ? TFT_GREEN : TFT_RED); d.printf("  USB %s", s.usbSeen ? "ok" : "-");
+      d.setTextColor(TFT_CYAN); d.setCursor(4, 28); d.print(s.pageName);
+      d.setTextSize(3); d.setTextColor(TFT_WHITE); d.setCursor(4, 54); d.print(s.practiceTarget);
+      d.setTextColor(s.practiceOn ? TFT_GREEN : TFT_RED); d.setCursor(w - 70, 54); d.print(s.practiceOn ? "ON" : "OFF");
+      d.setTextSize(7); d.setTextColor(TFT_YELLOW); d.setCursor(4, 84);
+      if (s.practiceBpm) d.printf("%d", s.practiceBpm); else d.print("---");
+      d.setTextSize(2); d.setTextColor(TFT_LIGHTGREY); d.setCursor(w - 100, 112); d.print("bpm");
+      d.setCursor(4, 144); d.print(s.practiceOption.c_str());
+      d.setTextSize(1); d.setTextColor(TFT_DARKGREY); d.setCursor(4, 164); d.print("tap here: drum / metronome");
+    } else if (!debug && s.page == 1) {
       d.setTextSize(2); d.setCursor(4, 4);
       d.setTextColor(s.ble == B_CONNECTED ? TFT_GREEN : TFT_YELLOW); d.printf("BLE %s", bs);
       d.setTextColor(s.usbSeen ? TFT_GREEN : TFT_RED); d.printf("  USB %s", s.usbSeen ? "ok" : "-");
