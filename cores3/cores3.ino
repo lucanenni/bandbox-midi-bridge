@@ -16,17 +16,15 @@ class M5Ui : public BridgeUi {
     auto t = M5.Touch.getDetail();
     if (!t.wasPressed()) return -1;
     int w = M5.Display.width(), h = M5.Display.height();
-    if (settingsView) {  // rows of 48 px from y=44; Back at the bottom
-      auto &st = bridgeSettings();
-      if (t.y >= h - 56) { settingsView = false; return -2; }
-      int row = (t.y - 44) / 48;
-      if (row == 0) { st.exprEnabled = !st.exprEnabled; bridgeSaveSettings(); return -2; }
-      if (row == 1) { st.exprInvert = !st.exprInvert; bridgeSaveSettings(); return -2; }
+    if (settingsView) {  // rows of 26 px from y=30; Back at the bottom
+      if (t.y >= h - 30) { settingsView = false; return -2; }
+      int row = (t.y - 30) / 26;
+      if (row >= 0 && row < bridgeSettingCount()) { bridgeSettingCycle(row); return -2; }
       return -1;
     }
     if (t.y < 40 && t.x > w - 50) { settingsView = true; return -2; }
     if (curPage >= 0 && t.y >= 24 && t.y < 44 && t.x < w - 50) return 5;   // tap the page name: next page
-    if (curPage == 2 && t.y >= 44 && t.y < h - 70) return 6;               // practice: tap the middle to switch drum/metronome
+    if ((curPage == 2 || curPage == 3) && t.y >= 44 && t.y < h - 70) return 6;  // practice / effects: tap the middle to switch drum-metronome or effect bank
     if (t.y < h - 70) return -1;
     int k = t.x / (w / 5);
     if (k == 4) { debug = !debug; return -2; }
@@ -42,19 +40,17 @@ class M5Ui : public BridgeUi {
   }
   void drawSettings() {
     int w = M5.Display.width(), h = M5.Display.height();
-    auto &d = canvas; auto &st = bridgeSettings();
-    d.fillScreen(TFT_BLACK); d.setTextSize(2); d.setTextColor(TFT_CYAN); d.setCursor(4, 4); d.print("Settings");
-    const char *names[2] = {"Expression pedal", "Expression invert"};
-    bool vals[2] = {st.exprEnabled, st.exprInvert};
-    for (int i = 0; i < 2; i++) {
-      int y = 44 + i * 48;
-      d.drawRect(2, y, w - 4, 42, TFT_DARKGREY);
-      d.setTextColor(TFT_WHITE); d.setCursor(10, y + 13); d.print(names[i]);
-      d.setTextColor(vals[i] ? TFT_GREEN : TFT_RED); d.setCursor(w - 70, y + 13); d.print(vals[i] ? "ON" : "OFF");
+    auto &d = canvas;
+    d.fillScreen(TFT_BLACK); d.setTextSize(2); d.setTextColor(TFT_CYAN); d.setCursor(4, 6); d.print("Settings");
+    for (int i = 0; i < bridgeSettingCount(); i++) {
+      int y = 30 + i * 26;
+      String v = bridgeSettingValue(i);
+      d.drawRect(2, y, w - 4, 24, TFT_DARKGREY);
+      d.setTextColor(TFT_WHITE); d.setCursor(8, y + 4); d.print(bridgeSettingName(i));
+      bool off = v == "OFF";
+      d.setTextColor(off ? TFT_RED : TFT_GREEN); d.setCursor(w - 8 - 12 * v.length(), y + 4); d.print(v);
     }
-    d.setTextSize(1); d.setTextColor(TFT_DARKGREY); d.setCursor(4, 148); d.print("Invert: pedal down = loud");
-    d.setTextSize(2); d.setTextColor(TFT_WHITE);
-    d.drawRect(2, h - 54, w - 4, 50, TFT_WHITE); d.setCursor(w / 2 - 24, h - 38); d.print("Back");
+    d.drawRect(2, h - 28, w - 4, 26, TFT_WHITE); d.setCursor(w / 2 - 24, h - 24); d.print("Back");
     M5.Display.startWrite(); canvas.pushSprite(0, 0); M5.Display.endWrite();
   }
   void drawTuner(const BridgeStatus &s) {
@@ -106,6 +102,29 @@ class M5Ui : public BridgeUi {
       d.setTextSize(2); d.setTextColor(TFT_LIGHTGREY); d.setCursor(w - 100, 112); d.print("bpm");
       d.setCursor(4, 144); d.print(s.practiceOption.c_str());
       d.setTextSize(1); d.setTextColor(TFT_DARKGREY); d.setCursor(4, 164); d.print("tap here: drum / metronome");
+    } else if (!debug && s.page == 3) {
+      d.setTextSize(2); d.setCursor(4, 4);
+      d.setTextColor(s.ble == B_CONNECTED ? TFT_GREEN : TFT_YELLOW); d.printf("BLE %s", bs);
+      d.setTextColor(s.usbSeen ? TFT_GREEN : TFT_RED); d.printf("  USB %s", s.usbSeen ? "ok" : "-");
+      d.setTextColor(TFT_CYAN); d.setCursor(4, 28); d.print(s.pageName);
+      d.setTextColor(TFT_LIGHTGREY); d.print("  "); d.print(s.fxValid ? s.fxBank ? "bank 2" : "bank 1" : "reading...");
+      for (int i = 0; i < 4; i++) {
+        int y = 52 + i * 28;
+        d.setTextColor(s.fxRowOn[i] ? TFT_GREEN : TFT_DARKGREY); d.setCursor(4, y); d.print(s.fxRowOn[i] ? "*" : " ");
+        d.setTextColor(s.fxRowOn[i] ? TFT_WHITE : TFT_LIGHTGREY); d.setCursor(24, y); d.print(s.fxRow[i].c_str());
+      }
+      d.setTextSize(1); d.setTextColor(TFT_DARKGREY); d.setCursor(4, 164); d.print("tap here: other bank");
+    } else if (!debug && s.page == 4) {
+      d.setTextSize(2); d.setCursor(4, 4);
+      d.setTextColor(s.ble == B_CONNECTED ? TFT_GREEN : TFT_YELLOW); d.printf("BLE %s", bs);
+      d.setTextColor(s.usbSeen ? TFT_GREEN : TFT_RED); d.printf("  USB %s", s.usbSeen ? "ok" : "-");
+      d.setTextColor(TFT_CYAN); d.setCursor(4, 28); d.print(s.pageName);
+      d.setTextColor(TFT_WHITE); d.setCursor(4, 56); d.print("Music volume");
+      d.setTextSize(4); d.setTextColor(TFT_YELLOW); d.setCursor(4, 76);
+      if (s.musicVol >= 0) d.printf("%d", s.musicVol); else d.print("--");
+      d.setTextSize(2); d.setTextColor(TFT_WHITE); d.setCursor(4, 116); d.print("Pitch shift");
+      d.setTextSize(4); d.setTextColor(TFT_YELLOW); d.setCursor(4, 136);
+      if (s.pitchKnown) d.printf("%+d", s.pitch); else d.print("--");
     } else if (!debug && s.page == 1) {
       d.setTextSize(2); d.setCursor(4, 4);
       d.setTextColor(s.ble == B_CONNECTED ? TFT_GREEN : TFT_YELLOW); d.printf("BLE %s", bs);

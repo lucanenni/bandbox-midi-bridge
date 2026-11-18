@@ -46,7 +46,7 @@ class WsUi : public BridgeUi {
     lv_label_set_text(btnLbl[4], "Log");
     lv_obj_add_flag(lblTop, LV_OBJ_FLAG_CLICKABLE);   // tap the title: next page
     lv_obj_add_event_cb(lblTop, onBtn, LV_EVENT_PRESSED, (void *)(intptr_t)5);
-    lv_obj_add_flag(lblInfo, LV_OBJ_FLAG_CLICKABLE);  // practice page: tap the info line to switch drum/metronome
+    lv_obj_add_flag(lblInfo, LV_OBJ_FLAG_CLICKABLE);  // practice / effects pages: tap the info line to switch drum-metronome or effect bank
     lv_obj_add_event_cb(lblInfo, onBtn, LV_EVENT_PRESSED, (void *)(intptr_t)6);
     example_lvgl_unlock();
   }
@@ -56,7 +56,7 @@ class WsUi : public BridgeUi {
     const char *bs = s.ble == B_CONNECTED ? "AMP OK" : s.ble == B_FOUND ? "connecting" : "scanning";
     lv_label_set_text_fmt(lblTop, "%s  P%02d   BLE %s   USB %s", s.pageName, s.presetNo, bs, s.usbSeen ? "ok" : "-");
     lv_label_set_text(lblEvent, s.lastEvent.c_str());
-    if (!debug && s.page == 2) lv_label_set_text(lblInfo, s.practiceText.c_str());
+    if (!debug && s.page >= 2) lv_label_set_text(lblInfo, s.pageText.c_str());
     else if (!debug) lv_label_set_text_fmt(lblInfo, "%s", s.presetName.c_str());
     else lv_label_set_text_fmt(lblInfo, "%s ch%u | %s", s.ampName.c_str(), s.ampChannel, s.logCount ? s.log[s.logCount - 1].c_str() : "-");
     for (int i = 0; i < 4; i++) lv_label_set_text(btnLbl[i], s.labels[i]);

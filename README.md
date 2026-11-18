@@ -30,8 +30,16 @@ Default pages (keys A..D):
 | 0 | Pr- | Pr+ | Tune | Page |
 | 1 (Loop) | Rec / Stop | Play / Pause | Undo / Clr | Page |
 | 2 (Practice, touch only) | Start / Stop | BPM- | BPM+ | Style / Meter |
+| 3 (Effects, touch only) | GAT / CAB | COM / MOD | WAH / DLY | AMP / RVB |
+| 4 (Tools, touch only) | Music vol - | Music vol + | Pitch - | Pitch + |
 
-**Practice page** (drum machine and metronome): tap the page name to cycle pages; on this page the four buttons answer to the touch screen only, no pedal MIDI is mapped to it (the pedal's page key still cycles Presets/Looper and returns from Practice). Tap the middle of the screen to switch between drum and metronome. Start/Stop, tempo in steps of 5 (30..240), drum style or metronome meter; state follows the amp, polled every 300 ms. Feature IDs and ranges come from bandbox-studio; **not yet tested on hardware** (the tempo write is confirmed on a Trio there).
+**Touch-only pages** (2..4): tap the page name to cycle pages; their buttons answer to the touch screen only, no pedal MIDI is mapped to them yet (the pedal's page key still cycles Presets/Looper and returns from these pages). Every function is an action in `config.h`, and `ACTION_MAP` there binds any of them to an incoming MIDI message when you decide (empty by default, with examples).
+- **Practice**: drum machine or metronome (tap the middle of the screen to switch): start/stop, tempo in steps of 5 (30..240), drum style or metronome meter. State follows the amp (polled every 300 ms).
+- **Effects**: toggles the effect slots of the current preset, GAT COM WAH AMP on one bank and CAB MOD DLY RVB on the other (tap the middle to switch bank). The chain is read from the preset detail (`0x3443`/`0x3444`) after every preset change; a toggle resends the slot with its full parameter list, as the JBL app does. Note that the WAH slot also holds *Precision Drive*, usable as a boost. The detail is the saved preset: knob edits on the amp that are not reported are not seen.
+- **Tools**: backing-music volume (0..32) and pitch shift (-3..+3).
+- **Settings** (gear icon): expression target (guitar level, music volume, or one effect parameter, with slot and parameter selectable), prev/next through all presets or only the amp's favourites, and a scan for an **unnamed** amp. Unnamed scan is off by default: when on, nameless advertisers without manufacturer data are probed by connecting and checking for the amp's service UUID; the first one that answers is pinned in flash (turn the setting off and on to forget it). The UUID is public, so a spoofing device could be accepted: leave it off unless the Solo is not found by name.
+
+All of this is new and **not yet tested on hardware** (CoreS3 and Waveshare compile; effect frames, parsers and bypass layout are covered by host tests against bandbox-studio's vectors). Feature IDs and ranges come from bandbox-studio; bypass, parameter, drum tempo and mixer writes are confirmed there on a Solo or Trio, music volume, pitch, favourites, drum/metronome on-off and style/meter are not. Frames longer than the default BLE MTU (effect bypass is about 50 bytes) rely on NimBLE's long write.
 
 Button labels follow the amp's looper state, polled every 250 ms (a loop started from the amp or app is seen too). The progress bar is computed locally from the amp's wrap notifications, see `docs/protocol.md`.
 
@@ -54,7 +62,7 @@ arduino-cli compile --upload -p <port> --libraries libraries --fqbn esp32:esp32:
 # Waveshare 3.49
 arduino-cli compile --libraries libraries --fqbn esp32:esp32:esp32s3:FlashSize=16M,PSRAM=opi,PartitionScheme=app3M_fat9M_16MB,USBMode=default,CDCOnBoot=default waveshare349
 ```
-Host test of the frame builders: `g++ -std=c++17 -o /tmp/tb libraries/BridgeCore/test/test_bandbox.cpp && /tmp/tb`.
+Host tests: `g++ -std=c++17 -o /tmp/tb libraries/BridgeCore/test/test_bandbox.cpp && /tmp/tb` (frame builders) and `g++ -std=c++17 -o /tmp/te libraries/BridgeCore/test/test_effects.cpp && /tmp/te` (preset detail parser, effect frames). `tools/gen_effect_catalog.py` regenerates `effect_catalog.h` from bandbox-studio's `effect_catalog.json`.
 
 Reflashing: the device enumerates as USB-MIDI, so there is no serial port to reset through. Send **CC 119 = 127** to the "Chocolate+ Bridge" MIDI port: it reboots into the ROM bootloader and flashes without buttons. If the board is stuck in download mode after a manual entry, press reset once. `CDCOnBoot=cdc` adds a serial port for the log (115200).
 

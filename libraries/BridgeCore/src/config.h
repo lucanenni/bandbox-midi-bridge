@@ -11,19 +11,29 @@ enum Action : uint8_t {
   ACT_PRACTICE_PLAY,      // start/stop the selected practice tool (drum machine or metronome)
   ACT_PRACTICE_BPM_DOWN, ACT_PRACTICE_BPM_UP,
   ACT_PRACTICE_OPTION,    // next drum style / next metronome meter
+  ACT_PRACTICE_TARGET,    // switch the practice page between drum machine and metronome
+  ACT_FX_SLOT_A, ACT_FX_SLOT_B, ACT_FX_SLOT_C, ACT_FX_SLOT_D,  // toggle effect slot (bank * 4 + 0..3); bank 0 = GAT COM WAH AMP, 1 = CAB MOD DLY RVB
+  ACT_FX_BANK,            // switch between the two effect banks
+  ACT_MUSIC_DOWN, ACT_MUSIC_UP,    // backing-music (Bluetooth/USB/AUX) volume, 0..32
+  ACT_PITCH_DOWN, ACT_PITCH_UP,    // pitch shift, -3..+3 semitones
+  ACT_PAGE_NEXT,          // cycle all pages
+  ACT_FAV_TOGGLE,         // preset prev/next: all presets <-> favourites only
 };
 
 // Pedal key (0..3 = A..D) -> action, per page.
-static const Action PAGES[3][4] = {
+static const int PAGE_COUNT = 5;
+static const Action PAGES[PAGE_COUNT][4] = {
   {ACT_PRESET_PREV,     ACT_PRESET_NEXT,      ACT_TUNER,           ACT_PAGE_TOGGLE},
   {ACT_LOOP_REC_STOP,   ACT_LOOP_PLAY_PAUSE,  ACT_LOOP_UNDO_CLEAR, ACT_PAGE_TOGGLE},
   {ACT_PRACTICE_PLAY,   ACT_PRACTICE_BPM_DOWN, ACT_PRACTICE_BPM_UP, ACT_PRACTICE_OPTION},
+  {ACT_FX_SLOT_A,       ACT_FX_SLOT_B,        ACT_FX_SLOT_C,       ACT_FX_SLOT_D},
+  {ACT_MUSIC_DOWN,      ACT_MUSIC_UP,         ACT_PITCH_DOWN,      ACT_PITCH_UP},
 };
-static const char *PAGE_NAMES[3] = {"PRESETS", "LOOPER", "PRACTICE"};
+static const char *PAGE_NAMES[PAGE_COUNT] = {"PRESETS", "LOOPER", "PRACTICE", "EFFECTS", "TOOLS"};
 // Pages whose keys answer to the touch screen only (no MIDI from the pedal is mapped to them). The pedal's page-toggle key
 // (INPUT_MAP key 4) always cycles PRESETS <-> LOOPER, and returns from a touch-only page to PRESETS.
-static const bool PAGE_TOUCH_ONLY[3] = {false, false, true};
-static const int PRACTICE_BPM_STEP = 5;
+static const bool PAGE_TOUCH_ONLY[PAGE_COUNT] = {false, false, true, true, true};
+static const int PRACTICE_BPM_STEP = 5, MUSIC_STEP = 2;
 
 // Incoming USB-MIDI message -> pedal key. Any channel. A CC counts as a press when value > 0, unless anyValue is set
 // (then any value counts, including 0). Defaults match the pedal's built-in looper mode (CC 20..23), Program Switch
@@ -36,6 +46,15 @@ static const InMap INPUT_MAP[] = {
   {M_PC, 0, 0},  {M_PC, 1, 1},  {M_PC, 2, 2},  {M_PC, 3, 3},
   {M_CC, 0, 0, true}, {M_CC, 1, 1, true}, {M_CC, 2, 2, true}, {M_CC, 3, 3, true},  // CC Switch mode, bank 1
   {M_CC, 24, 4},  // key index 4 = page toggle (e.g. long press of D)
+};
+
+// Any action can also be bound directly to an incoming MIDI message, independent of pages (same press rule as INPUT_MAP).
+// Empty by default: the new touch-only functions have no MIDI assignment yet. Examples:
+//   {M_CC, 30, ACT_FX_SLOT_C}              // CC 30 toggles the WAH-slot effect (e.g. Precision Drive as a boost)
+//   {M_CC, 31, ACT_FX_SLOT_C, true}        // same, but any CC value counts as a press
+struct ActMap { MidiKind kind; uint8_t number; Action action; bool anyValue = false; };
+static const ActMap ACTION_MAP[] = {
+  {M_CC, 255, ACT_NONE},  // sentinel (no real message matches); keep at least one entry
 };
 
 // Amp selection. Scan matches this substring of the advertised name.
