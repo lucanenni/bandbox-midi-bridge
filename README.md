@@ -11,6 +11,9 @@ Chocolate Plus (USB host, switch on H, mode 4)
 The Chocolate sends MIDI over USB; the ESP32 turns it into the BandBox's BLE control protocol, shows the state on its screen, and has its own touch buttons. Front-ends: **M5Stack CoreS3** (tested) and **Waveshare ESP32-S3-Touch-LCD-3.49 V2** (compiles, not yet tested on hardware).
 
 ## What works (CoreS3 + BandBox Solo + Chocolate Plus)
+
+> **Untested code.** Only the functions marked *works* or *verified* below have been tried on hardware. Everything else is implemented from the protocol notes and compiles, but has **not** been tested with a real amp yet: the Stomp page, auto expression target, Effects, Tools and Practice pages (music volume, pitch, favourites, drum machine and metronome), the unnamed-amp scan, Program Switch and CC Switch pedal modes, and the whole Waveshare front-end. Expect bugs there; reports welcome.
+
 | Function | Status |
 |---|---|
 | Preset previous/next, name and number on screen, follows the amp's own selection | works |
@@ -18,6 +21,7 @@ The Chocolate sends MIDI over USB; the ESP32 turns it into the BandBox's BLE con
 | Tuner: note, Hz and cents on screen, amp streams measurements | works |
 | Expression pedal (TRS), CC 7: guitar channel level (0..127 -> 0..32, optional inversion) **verified**; new default is auto (WAH-slot effect parameter when the preset has one), see Settings below | level works, auto untested |
 | Page toggle (pedal key D or touch), debug log screen, settings page (gear icon) | works |
+| Stomp page, touch-only pages (Practice, Effects, Tools), favourites, unnamed-amp scan | **untested** |
 | Boost | dropped: frame never found, not planned |
 
 ## Pedal setup
