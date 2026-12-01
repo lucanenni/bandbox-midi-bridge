@@ -21,6 +21,7 @@ static int presetNo = 1;
 static bool tunerOn = false, loopRecording = false, loopHasTake = false, loopPlaying = false, boostOn = false;
 static uint32_t lastKeyMs[4], lastUndoMs = 0, loopActMs = 0, loopPollMs = 0;
 static uint8_t loopPollStep = 0;
+static bool loopRecRead = false;  // 0x3140 read once per visit of the looper page
 static bool loopQuiet = false;
 // The amp's 0x3143/0x3146 values are not time (500 for a ~12 s loop, 3214 for ~9.6 s) and read replies arrive in bursts.
 // The loop phase is kept locally: period = time between the amp's wrap notifications (0x3146 = 0, pushed at each wrap).
@@ -630,10 +631,13 @@ void bridgeLoop() {
     toolsPollMs = millis(); uint8_t q[16];
     send(q, bandbox::readFeature(q, toolsPollStep ? 0x30C1 : 0x2D42)); toolsPollStep ^= 1;
   }
+  if (page != PG_LOOPER) loopRecRead = false;
   if (page == PG_LOOPER && !tunerOn && bleState == B_CONNECTED && millis() - loopPollMs >= 250) {  // follow the amp's own looper state
     loopPollMs = millis(); uint8_t q[16];
-    static const uint16_t pf[3] = {0x3140, 0x3145, 0x3148};
-    send(q, bandbox::readFeature(q, pf[loopPollStep])); loopPollStep = (loopPollStep + 1) % 3;
+    // 0x3140 (recording) is notified by the amp: read it once on entering the page, then poll only playback and layers
+    static const uint16_t pf[2] = {0x3145, 0x3148};
+    if (!loopRecRead) { send(q, bandbox::readFeature(q, 0x3140)); loopRecRead = true; }
+    else { send(q, bandbox::readFeature(q, pf[loopPollStep])); loopPollStep = (loopPollStep + 1) % 2; }
     dirty = true;
   }
   if (page == PG_PRACTICE && !tunerOn && bleState == B_CONNECTED && millis() - practicePollMs >= 300) {  // follow the amp's own drum/metronome state
