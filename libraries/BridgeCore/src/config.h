@@ -20,6 +20,7 @@ enum Action : uint8_t {
   ACT_PITCH_DOWN, ACT_PITCH_UP,    // pitch shift, -3..+3 semitones
   ACT_PAGE_NEXT,          // cycle all pages
   ACT_FAV_TOGGLE,         // preset prev/next: all presets <-> favourites only
+  ACT_GOTO_LOOPER, ACT_GOTO_STOMP2,  // jump straight to the Looper / Stomp 2 page
 };
 
 // Pedal key (0..3 = A..D) -> action, per page.
@@ -32,6 +33,16 @@ static const Action PAGES[PAGE_COUNT][4] = {
   {ACT_PRACTICE_PLAY,   ACT_PRACTICE_BPM_DOWN, ACT_PRACTICE_BPM_UP, ACT_PRACTICE_OPTION},
   {ACT_FX_SLOT_A,       ACT_FX_SLOT_B,        ACT_FX_SLOT_C,       ACT_FX_SLOT_D},
   {ACT_MUSIC_DOWN,      ACT_MUSIC_UP,         ACT_PITCH_DOWN,      ACT_PITCH_UP},
+};
+// Long press (pedal only), per page. ACT_NONE = no long action: the key acts at once on press. A key with a long action
+// acts on release when released within HOLD_MS, else the long action fires once HOLD_MS is reached, key still down.
+// Needs a release message: in looper mode the Chocolate sends CC 20..23 = 0 on release (also after a long hold, which
+// it does not report itself). Program Switch and CC Switch modes send no release, so there these keys act at once.
+static const uint32_t HOLD_MS = 600;
+static const Action PAGES_LONG[PAGE_COUNT][4] = {
+  {ACT_NONE, ACT_NONE, ACT_GOTO_LOOPER, ACT_GOTO_STOMP2},  // Presets: C long = Looper, D long = Stomp 2 (as the Nexfoot)
+  {ACT_NONE, ACT_NONE, ACT_NONE, ACT_NONE}, {ACT_NONE, ACT_NONE, ACT_NONE, ACT_NONE}, {ACT_NONE, ACT_NONE, ACT_NONE, ACT_NONE},
+  {ACT_NONE, ACT_NONE, ACT_NONE, ACT_NONE}, {ACT_NONE, ACT_NONE, ACT_NONE, ACT_NONE}, {ACT_NONE, ACT_NONE, ACT_NONE, ACT_NONE},
 };
 static const char *PAGE_NAMES[PAGE_COUNT] = {"PRESETS", "LOOPER", "STOMP", "STOMP 2", "PRACTICE", "EFFECTS", "TOOLS"};
 // Pages whose keys answer to the touch screen only (no MIDI from the pedal is mapped to them). The pedal's page-toggle key
@@ -49,7 +60,7 @@ static const InMap INPUT_MAP[] = {
   {M_CC, 20, 0}, {M_CC, 21, 1}, {M_CC, 22, 2}, {M_CC, 23, 3},
   {M_PC, 0, 0},  {M_PC, 1, 1},  {M_PC, 2, 2},  {M_PC, 3, 3},
   {M_CC, 0, 0, true}, {M_CC, 1, 1, true}, {M_CC, 2, 2, true}, {M_CC, 3, 3, true},  // CC Switch mode, bank 1
-  {M_CC, 24, 4},  // key index 4 = page toggle (e.g. long press of D)
+  {M_CC, 24, 4},  // key index 4 = page toggle; in looper mode the Chocolate sends CC 24 for A+B pressed together (static analysis)
 };
 
 // Any action can also be bound directly to an incoming MIDI message, independent of pages (same press rule as INPUT_MAP).

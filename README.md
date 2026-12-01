@@ -12,7 +12,7 @@ The Chocolate sends MIDI over USB; the ESP32 turns it into the BandBox's BLE con
 
 ## What works (CoreS3 + BandBox Solo + Chocolate Plus)
 
-> **Untested code.** Only the functions marked *works* or *verified* below have been tried on hardware. Everything else is implemented from the protocol notes and compiles, but has **not** been tested with a real amp yet: the Stomp pages, auto expression target, Effects, Tools and Practice pages (music volume, pitch, favourites, drum machine and metronome), the unnamed-amp scan, Program Switch and CC Switch pedal modes, and the whole Waveshare front-end. Expect bugs there; reports welcome.
+> **Untested code.** Only the functions marked *works* or *verified* below have been tried on hardware. Everything else is implemented from the protocol notes and compiles, but has **not** been tested with a real amp yet: the Stomp pages, long press of C/D, auto expression target, Effects, Tools and Practice pages (music volume, pitch, favourites, drum machine and metronome), the unnamed-amp scan, Program Switch and CC Switch pedal modes, and the whole Waveshare front-end. Expect bugs there; reports welcome.
 
 | Function | Status |
 |---|---|
@@ -39,7 +39,7 @@ Default pages (keys A..D):
 | 5 (Effects, touch only) | GAT / CAB | COM / MOD | WAH / DLY | AMP / RVB |
 | 6 (Tools, touch only) | Music vol - | Music vol + | Pitch - | Pitch + |
 
-The pedal's key D cycles Presets, Looper, Stomp and Stomp 2. **Stomp** toggles the compressor, modulation and delay slots of the current preset, **Stomp 2** the noise gate, wah slot (Auto-Wah, Touch-Wah or Precision Drive) and reverb (the effect chain is read after each preset change, so for a moment after loading a preset the labels show `-`).
+The pedal's key D cycles Presets, Looper, Stomp and Stomp 2. On the Presets page, as on the Nexfoot, **holding C** (0.6 s) jumps to the Looper and **holding D** to Stomp 2; a short press of C or D acts on release (tuner, next page). This needs looper mode, whose release message (CC = 0) the bridge times; in Program Switch and CC Switch modes C and D act at once and have no long press. Untested on hardware. **Stomp** toggles the compressor, modulation and delay slots of the current preset, **Stomp 2** the noise gate, wah slot (Auto-Wah, Touch-Wah or Precision Drive) and reverb (the effect chain is read after each preset change, so for a moment after loading a preset the labels show `-`).
 
 **Touch-only pages** (4..6): tap the page name to cycle pages; their buttons answer to the touch screen only, no pedal MIDI is mapped to them yet (the pedal's page key still cycles the pedal pages and returns from these pages). Every function is an action in `config.h`, and `ACTION_MAP` there binds any of them to an incoming MIDI message when you decide (empty by default, with examples).
 - **Practice**: drum machine or metronome (tap the middle of the screen to switch): start/stop, tempo in steps of 5 (30..240), drum style or metronome meter. State follows the amp (polled every 300 ms).

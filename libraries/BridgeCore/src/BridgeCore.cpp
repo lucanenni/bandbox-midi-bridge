@@ -328,6 +328,10 @@ static void doAction(Action a) {
       page = pg; lastEvent = String("page ") + PAGE_NAMES[page]; dirty = true;
       if (isStompPage(page) && !fxp.valid && !fxReqAt) fxReqAt = millis() + 50;
       return; }
+    case ACT_GOTO_LOOPER: case ACT_GOTO_STOMP2:
+      page = a == ACT_GOTO_LOOPER ? PG_LOOPER : PG_STOMP2; lastEvent = String("page ") + PAGE_NAMES[page]; dirty = true;
+      if (page == PG_STOMP2 && !fxp.valid && !fxReqAt) fxReqAt = millis() + 50;
+      return;
     case ACT_PAGE_NEXT:
       page = (page + 1) % PAGE_COUNT; lastEvent = String("page ") + PAGE_NAMES[page]; dirty = true;
       if ((isStompPage(page) || page == PG_EFFECTS) && !fxp.valid && !fxReqAt) fxReqAt = millis() + 50;
@@ -394,13 +398,27 @@ static void onAction(Action a) {  // MIDI bound directly to an action (ACTION_MA
   lastActMs = now; doAction(a);
 }
 
-static void onKey(int key, bool touch) {
+// Pending press of a key with a long action (pedal, release-capable input only): actions captured at press time.
+static int holdKey = -1; static uint32_t holdMs = 0; static Action holdShort = ACT_NONE, holdLong = ACT_NONE;
+
+// canHold: the input will also report the release (looper-mode CC); touch and PC / CC Switch presses act at once.
+static void onKey(int key, bool touch, bool canHold = false) {
   if (key == 4) { doAction(ACT_PAGE_TOGGLE); return; }  // page toggle key
   if (key < 0 || key > 3) return;
   if (!touch && PAGE_TOUCH_ONLY[page]) return;          // no pedal mapping on touch-only pages
   uint32_t now = millis();
   if (now - lastKeyMs[key] < DEBOUNCE_MS) return;
-  lastKeyMs[key] = now; doAction(PAGES[page][key]);
+  lastKeyMs[key] = now;
+  Action lg = PAGES_LONG[page][key];
+  if (!touch && canHold && lg != ACT_NONE) { holdKey = key; holdMs = now; holdShort = PAGES[page][key]; holdLong = lg; return; }
+  doAction(PAGES[page][key]);
+}
+static void onKeyRelease(int key) {  // short press: release before HOLD_MS
+  if (key != holdKey) return;
+  holdKey = -1; doAction(holdShort);
+}
+static void pollHold() {  // long press: fire once at HOLD_MS, the later release is ignored
+  if (holdKey >= 0 && millis() - holdMs >= HOLD_MS) { holdKey = -1; doAction(holdLong); }
 }
 
 // ---- USB MIDI in -------------------------------------------------------------------------
@@ -491,7 +509,11 @@ static void pollMidi() {
     if (k == M_CC && d1 == 105 && d2 <= 127) { uint8_t r[10]; send(r, bandbox::readFeature(r, 0x3100 + d2)); dlog("read 31%02X", d2); }
     if (k == M_CC && d1 == 119 && d2 == 127) { dlog("rebooting to download mode"); delay(300); usb_persist_restart(RESTART_BOOTLOADER); }
     for (const auto &m : INPUT_MAP)
-      if (m.kind == k && m.number == d1 && (press || (m.anyValue && k == M_CC))) { onKey(m.key, false); break; }
+      if (m.kind == k && m.number == d1) {
+        if (press || (m.anyValue && k == M_CC)) onKey(m.key, false, k == M_CC && !m.anyValue);
+        else if (k == M_CC) onKeyRelease(m.key);
+        break;
+      }
     for (const auto &m : ACTION_MAP)
       if (m.action != ACT_NONE && m.kind == k && m.number == d1 && (press || (m.anyValue && k == M_CC))) { onAction(m.action); break; }
   }
@@ -579,7 +601,7 @@ void bridgeBegin(BridgeUi *u) {
 }
 
 void bridgeLoop() {
-  pollMidi();
+  pollMidi(); pollHold();
   int t = ui->pollTouch();
   if (t >= 0 && t < 4) onKey(t, true);
   else if (t == 5) doAction(ACT_PAGE_NEXT);
