@@ -10,6 +10,8 @@ Chocolate Plus (USB host, switch on H, mode 4)
 
 The Chocolate sends MIDI over USB; the ESP32 turns it into the BandBox's BLE control protocol, shows the state on its screen, and has its own touch buttons. Front-ends: **M5Stack CoreS3** (tested) and **Waveshare ESP32-S3-Touch-LCD-3.49 V2** (compiles, not yet tested on hardware).
 
+> **Maintenance mode.** No new features are planned. For a single-pedal setup with no bridge, see the BandBox mode of the [Nexfoot firmware fork](https://github.com/lucanenni/Nexfoot/blob/bandbox-mode/BANDBOX.md), which has the same page layout. This bridge stays available for the Chocolate Plus and other USB-MIDI pedals, as a protocol reference and as a test bench for features before they are ported to the Nexfoot. Bug fixes and hardware test reports are welcome.
+
 ## What works (CoreS3 + BandBox Solo + Chocolate Plus)
 
 > **Untested code.** Only the functions marked *works* or *verified* below have been tried on hardware. Everything else is implemented from the protocol notes and compiles, but has **not** been tested with a real amp yet: the Stomp pages, long press of C/D, auto expression target, Effects, Tools and Practice pages (music volume, pitch, favourites, drum machine and metronome), the unnamed-amp scan, Program Switch and CC Switch pedal modes, and the whole Waveshare front-end. Expect bugs there; reports welcome.
