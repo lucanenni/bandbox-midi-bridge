@@ -40,7 +40,7 @@ Read `0x3440` once per connection. The id sent to `0x3442` is treated as the inv
 `0x000D` battery, `0x2D42` unknown, `0x3142` looper signal, `0x3406` mixer echo, `0x3804` page state, `0x3442` selection, cmd-4 keepalive.
 
 ## Looper state (read)
-`0x3140` read = recording state (0 stop, 1/2/3 recording first/second/third layer, 4 undo, 5 discard), `0x3145` = playback (0 stop, 1 play, 2 pause, 3 resume), `0x3148` = layer count, `0x3147` = bars (4 seen). The bridge polls these three every 250 ms on the looper page; `0x3140` is not notified spontaneously. An overdub returns to 0 by itself at the end of the phrase.
+`0x3140` read = recording state (0 stop, 1/2/3 recording first/second/third layer, 4 undo, 5 discard), `0x3145` = playback (0 stop, 1 play, 2 pause, 3 resume), `0x3148` = layer count, `0x3147` = bars (4 seen). The bridge polls these three every 250 ms on the looper page. `0x3140` is also notified spontaneously (cmd 3): the Nexfoot BandBox firmware reads it only once at connection and still follows an overdub returning to 0 by itself at the end of the phrase, so the recording state does not need polling.
 
 `0x3143` (length) and `0x3146` (position) are **not time**: 3214 for a ~9.6 s loop, 500 for a ~12 s loop. Read replies also arrive in bursts, so wall-clock timing of polled values is useless. `0x314A` stayed 1333 across loops (meaning unknown); `0x3141`/`0x3149` gave no reply.
 
