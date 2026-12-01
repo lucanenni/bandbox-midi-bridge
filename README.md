@@ -12,7 +12,7 @@ The Chocolate sends MIDI over USB; the ESP32 turns it into the BandBox's BLE con
 
 ## What works (CoreS3 + BandBox Solo + Chocolate Plus)
 
-> **Untested code.** Only the functions marked *works* or *verified* below have been tried on hardware. Everything else is implemented from the protocol notes and compiles, but has **not** been tested with a real amp yet: the Stomp page, auto expression target, Effects, Tools and Practice pages (music volume, pitch, favourites, drum machine and metronome), the unnamed-amp scan, Program Switch and CC Switch pedal modes, and the whole Waveshare front-end. Expect bugs there; reports welcome.
+> **Untested code.** Only the functions marked *works* or *verified* below have been tried on hardware. Everything else is implemented from the protocol notes and compiles, but has **not** been tested with a real amp yet: the Stomp pages, auto expression target, Effects, Tools and Practice pages (music volume, pitch, favourites, drum machine and metronome), the unnamed-amp scan, Program Switch and CC Switch pedal modes, and the whole Waveshare front-end. Expect bugs there; reports welcome.
 
 | Function | Status |
 |---|---|
@@ -21,7 +21,7 @@ The Chocolate sends MIDI over USB; the ESP32 turns it into the BandBox's BLE con
 | Tuner: note, Hz and cents on screen, amp streams measurements | works |
 | Expression pedal (TRS), CC 7: guitar channel level (0..127 -> 0..32, optional inversion) **verified**; new default is auto (WAH-slot effect parameter when the preset has one), see Settings below | level works, auto untested |
 | Page toggle (pedal key D or touch), debug log screen, settings page (gear icon) | works |
-| Stomp page, touch-only pages (Practice, Effects, Tools), favourites, unnamed-amp scan | **untested** |
+| Stomp pages, touch-only pages (Practice, Effects, Tools), favourites, unnamed-amp scan | **untested** |
 | Boost | dropped: frame never found, not planned |
 
 ## Pedal setup
@@ -34,13 +34,14 @@ Default pages (keys A..D):
 | 0 | Pr- | Pr+ | Tune | Page |
 | 1 (Loop) | Rec / Stop | Play / Pause | Undo / Clr | Page |
 | 2 (Stomp) | COM on/off | MOD on/off | DLY on/off | Page |
-| 3 (Practice, touch only) | Start / Stop | BPM- | BPM+ | Style / Meter |
-| 4 (Effects, touch only) | GAT / CAB | COM / MOD | WAH / DLY | AMP / RVB |
-| 5 (Tools, touch only) | Music vol - | Music vol + | Pitch - | Pitch + |
+| 3 (Stomp 2) | GAT on/off | WAH on/off | RVB on/off | Page |
+| 4 (Practice, touch only) | Start / Stop | BPM- | BPM+ | Style / Meter |
+| 5 (Effects, touch only) | GAT / CAB | COM / MOD | WAH / DLY | AMP / RVB |
+| 6 (Tools, touch only) | Music vol - | Music vol + | Pitch - | Pitch + |
 
-The pedal's key D cycles Presets, Looper and Stomp. **Stomp** toggles the compressor, modulation and delay slots of the current preset (the effect chain is read after each preset change, so for a moment after loading a preset the labels show `-`).
+The pedal's key D cycles Presets, Looper, Stomp and Stomp 2. **Stomp** toggles the compressor, modulation and delay slots of the current preset, **Stomp 2** the noise gate, wah slot (Auto-Wah, Touch-Wah or Precision Drive) and reverb (the effect chain is read after each preset change, so for a moment after loading a preset the labels show `-`).
 
-**Touch-only pages** (3..5): tap the page name to cycle pages; their buttons answer to the touch screen only, no pedal MIDI is mapped to them yet (the pedal's page key still cycles Presets/Looper and returns from these pages). Every function is an action in `config.h`, and `ACTION_MAP` there binds any of them to an incoming MIDI message when you decide (empty by default, with examples).
+**Touch-only pages** (4..6): tap the page name to cycle pages; their buttons answer to the touch screen only, no pedal MIDI is mapped to them yet (the pedal's page key still cycles the pedal pages and returns from these pages). Every function is an action in `config.h`, and `ACTION_MAP` there binds any of them to an incoming MIDI message when you decide (empty by default, with examples).
 - **Practice**: drum machine or metronome (tap the middle of the screen to switch): start/stop, tempo in steps of 5 (30..240), drum style or metronome meter. State follows the amp (polled every 300 ms).
 - **Effects**: toggles the effect slots of the current preset, GAT COM WAH AMP on one bank and CAB MOD DLY RVB on the other (tap the middle to switch bank). The chain is read from the preset detail (`0x3443`/`0x3444`) after every preset change; a toggle resends the slot with its full parameter list, as the JBL app does. Note that the WAH slot also holds *Precision Drive*, usable as a boost. The detail is the saved preset: knob edits on the amp that are not reported are not seen.
 - **Tools**: backing-music volume (0..32) and pitch shift (-3..+3).

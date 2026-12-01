@@ -5,7 +5,7 @@
 
 enum BleState { B_SCAN, B_FOUND, B_CONNECTED };
 // Page order (keep in step with PAGES in config.h). Pages from PG_PRACTICE on are touch only.
-enum PageId { PG_PRESETS, PG_LOOPER, PG_STOMP, PG_PRACTICE, PG_EFFECTS, PG_TOOLS };
+enum PageId { PG_PRESETS, PG_LOOPER, PG_STOMP, PG_STOMP2, PG_PRACTICE, PG_EFFECTS, PG_TOOLS };
 
 struct BridgeStatus {
   int page;                 // PageId
@@ -28,7 +28,7 @@ struct BridgeStatus {
   int practiceBpm;                // 0 = not read yet
   String practiceOption;          // drum style or metronome meter
   String pageText;                // one-line summary of pages 2..4 for small displays
-  String stompRow[3];             // stomp page: COM, MOD, DLY as "KEY model"
+  String stompRow[3];             // stomp pages: COM, MOD, DLY (Stomp) or GAT, WAH, RVB (Stomp 2) as "KEY model"
   bool stompOn[3];
   int fxBank;                     // effects page: 0 = GAT COM WAH AMP, 1 = CAB MOD DLY RVB
   String fxRow[4];                // "KEY model" of the four slots shown; "KEY -" when the preset has none or is not read yet

@@ -248,10 +248,16 @@ static bool send(const uint8_t *f, size_t n) {
 }
 
 // ---- actions -----------------------------------------------------------------------------
-// Effect slot an action toggles: the Stomp page keys are fixed (COM 1, MOD 5, DLY 6), the Effects page keys follow the bank.
+// Effect slot an action toggles: the Stomp page keys are fixed (COM 1, MOD 5, DLY 6; Stomp 2: GAT 0, WAH 2, RVB 7),
+// the Effects page keys follow the bank.
 static int fxSlotOf(Action a) {
-  return a == ACT_FX_COM ? 1 : a == ACT_FX_MOD ? 5 : a == ACT_FX_DLY ? 6 : fxBank * 4 + (a - ACT_FX_SLOT_A);
+  switch (a) {
+    case ACT_FX_COM: return 1; case ACT_FX_MOD: return 5; case ACT_FX_DLY: return 6;
+    case ACT_FX_GAT: return 0; case ACT_FX_WAH: return 2; case ACT_FX_RVB: return 7;
+    default: return fxBank * 4 + (a - ACT_FX_SLOT_A);
+  }
 }
+static bool isStompPage(int pg) { return pg == PG_STOMP || pg == PG_STOMP2; }
 
 // Next/previous preset: all 1..27, or only the amp's favourites when that setting is on and the list is known.
 static int stepPreset(int dir) {
@@ -316,22 +322,23 @@ static void doAction(Action a) {
       const uint8_t *src = boostOn ? BOOST_ON : BOOST_OFF; size_t len = boostOn ? sizeof BOOST_ON : sizeof BOOST_OFF;
       if (!len) { lastEvent = "boost: not set"; dirty = true; return; }
       lastEvent = boostOn ? "boost on" : "boost off"; send(src, len); dirty = true; return; }
-    case ACT_PAGE_TOGGLE: {  // next pedal page (PRESETS -> LOOPER -> STOMP -> ...); from a touch-only page back to PRESETS
+    case ACT_PAGE_TOGGLE: {  // next pedal page (PRESETS -> LOOPER -> STOMP -> STOMP 2 -> ...); from a touch-only page back to PRESETS
       int pg = PAGE_TOUCH_ONLY[page] ? PAGE_COUNT - 1 : page;
       do pg = (pg + 1) % PAGE_COUNT; while (PAGE_TOUCH_ONLY[pg]);
       page = pg; lastEvent = String("page ") + PAGE_NAMES[page]; dirty = true;
-      if ((page == PG_STOMP) && !fxp.valid && !fxReqAt) fxReqAt = millis() + 50;
+      if (isStompPage(page) && !fxp.valid && !fxReqAt) fxReqAt = millis() + 50;
       return; }
     case ACT_PAGE_NEXT:
       page = (page + 1) % PAGE_COUNT; lastEvent = String("page ") + PAGE_NAMES[page]; dirty = true;
-      if ((page == PG_STOMP || page == PG_EFFECTS) && !fxp.valid && !fxReqAt) fxReqAt = millis() + 50;
+      if ((isStompPage(page) || page == PG_EFFECTS) && !fxp.valid && !fxReqAt) fxReqAt = millis() + 50;
       return;
     case ACT_PRACTICE_TARGET: practiceTarget ^= 1; practicePollStep = 0; lastEvent = practiceTarget ? "metronome" : "drum"; dirty = true; return;
     case ACT_FAV_TOGGLE:
       settings.favOnly = !settings.favOnly; bridgeSaveSettings();
       lastEvent = settings.favOnly ? (favCount ? "prev/next: favourites" : "favourites: list not read") : "prev/next: all"; dirty = true; return;
     case ACT_FX_BANK: fxBank ^= 1; lastEvent = fxBank ? "effects CAB MOD DLY RVB" : "effects GAT COM WAH AMP"; dirty = true; return;
-    case ACT_FX_SLOT_A: case ACT_FX_SLOT_B: case ACT_FX_SLOT_C: case ACT_FX_SLOT_D: case ACT_FX_COM: case ACT_FX_MOD: case ACT_FX_DLY: {
+    case ACT_FX_SLOT_A: case ACT_FX_SLOT_B: case ACT_FX_SLOT_C: case ACT_FX_SLOT_D: case ACT_FX_COM: case ACT_FX_MOD: case ACT_FX_DLY:
+    case ACT_FX_GAT: case ACT_FX_WAH: case ACT_FX_RVB: {
       int slot = fxSlotOf(a);
       if (!fxp.valid || !fxp.slots[slot].present) {  // no data for this slot: read the preset detail again
         lastEvent = String(fx::slotKey(slot)) + (fxp.valid ? ": no effect" : ": reading preset"); dirty = true;
@@ -501,8 +508,9 @@ static const char *actionLabel(Action a) {
     case ACT_PRACTICE_PLAY: return (practiceTarget ? metroOn : drumOn) ? "Stop" : "Start";
     case ACT_PRACTICE_BPM_DOWN: return "BPM-"; case ACT_PRACTICE_BPM_UP: return "BPM+";
     case ACT_PRACTICE_OPTION: return practiceTarget ? "Meter" : "Style";
-    case ACT_FX_SLOT_A: case ACT_FX_SLOT_B: case ACT_FX_SLOT_C: case ACT_FX_SLOT_D: case ACT_FX_COM: case ACT_FX_MOD: case ACT_FX_DLY: {
-      static char lb[8][8]; int i = a == ACT_FX_COM ? 4 : a == ACT_FX_MOD ? 5 : a == ACT_FX_DLY ? 6 : a - ACT_FX_SLOT_A, slot = fxSlotOf(a);
+    case ACT_FX_SLOT_A: case ACT_FX_SLOT_B: case ACT_FX_SLOT_C: case ACT_FX_SLOT_D: case ACT_FX_COM: case ACT_FX_MOD: case ACT_FX_DLY:
+    case ACT_FX_GAT: case ACT_FX_WAH: case ACT_FX_RVB: {
+      static char lb[8][8]; int slot = fxSlotOf(a), i = slot;  // one buffer per slot: the four labels of a page never share a slot
       if (!fxp.valid || !fxp.slots[slot].present) snprintf(lb[i], sizeof lb[i], "%s-", fx::slotKey(slot));
       else if (fxp.slots[slot].active()) snprintf(lb[i], sizeof lb[i], "%s+", fx::slotKey(slot));
       else { const char *k = fx::slotKey(slot); snprintf(lb[i], sizeof lb[i], "%c%c%c-", k[0] + 32, k[1] + 32, k[2] + 32); }
@@ -538,14 +546,14 @@ static void drawNow() {
     s.fxRow[i] = String(fx::slotKey(slot)) + " " + (has ? fx::modelName(fxp.slots[slot]) : "-");
     s.fxRowOn[i] = has && fxp.slots[slot].active();
   }
-  { static const int stompSlots[3] = {1, 5, 6};
+  { static const int stompSlots[2][3] = {{1, 5, 6}, {0, 2, 7}};
     for (int i = 0; i < 3; i++) {
-      int slot = stompSlots[i]; bool has = fxp.valid && fxp.slots[slot].present;
+      int slot = stompSlots[page == PG_STOMP2][i]; bool has = fxp.valid && fxp.slots[slot].present;
       s.stompRow[i] = String(fx::slotKey(slot)) + " " + (has ? fx::modelName(fxp.slots[slot]) : "-");
       s.stompOn[i] = has && fxp.slots[slot].active();
     } }
   if (page == PG_PRACTICE) s.pageText = String(s.practiceTarget) + (s.practiceOn ? " ON  " : " OFF  ") + (s.practiceBpm ? String(s.practiceBpm) : String("---")) + " bpm  " + s.practiceOption;
-  else if (page == PG_STOMP) { s.pageText = fxp.valid ? String(fxp.name) + ": " : String("reading preset... "); for (int i = 0; i < 3; i++) s.pageText += s.stompRow[i] + (s.stompOn[i] ? " on" : " off") + (i < 2 ? " | " : ""); }
+  else if (isStompPage(page)) { s.pageText = fxp.valid ? String(fxp.name) + ": " : String("reading preset... "); for (int i = 0; i < 3; i++) s.pageText += s.stompRow[i] + (s.stompOn[i] ? " on" : " off") + (i < 2 ? " | " : ""); }
   else if (page == PG_EFFECTS) { s.pageText = fxp.valid ? String(fxp.name) + ": " : String("reading preset... "); for (int i = 0; i < 4; i++) s.pageText += s.fxRow[i] + (s.fxRowOn[i] ? " on" : " off") + (i < 3 ? " | " : ""); }
   else s.pageText = String("music ") + (musicVol >= 0 ? String(musicVol) : String("--")) + "/32   pitch " + (pitchKnown ? String(pitch) : String("--"));
   for (int i = 0; i < 4; i++) s.labels[i] = actionLabel(PAGES[page][i]);

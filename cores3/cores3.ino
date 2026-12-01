@@ -114,7 +114,7 @@ class M5Ui : public BridgeUi {
         d.setTextColor(s.fxRowOn[i] ? TFT_WHITE : TFT_LIGHTGREY); d.setCursor(24, y); d.print(s.fxRow[i].c_str());
       }
       d.setTextSize(1); d.setTextColor(TFT_DARKGREY); d.setCursor(4, 164); d.print("tap here: other bank");
-    } else if (!debug && s.page == PG_STOMP) {
+    } else if (!debug && (s.page == PG_STOMP || s.page == PG_STOMP2)) {
       d.setTextSize(2); d.setCursor(4, 4);
       d.setTextColor(s.ble == B_CONNECTED ? TFT_GREEN : TFT_YELLOW); d.printf("BLE %s", bs);
       d.setTextColor(s.usbSeen ? TFT_GREEN : TFT_RED); d.printf("  USB %s", s.usbSeen ? "ok" : "-");

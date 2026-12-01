@@ -15,6 +15,7 @@ enum Action : uint8_t {
   ACT_FX_SLOT_A, ACT_FX_SLOT_B, ACT_FX_SLOT_C, ACT_FX_SLOT_D,  // toggle effect slot (bank * 4 + 0..3); bank 0 = GAT COM WAH AMP, 1 = CAB MOD DLY RVB
   ACT_FX_BANK,            // switch between the two effect banks
   ACT_FX_COM, ACT_FX_MOD, ACT_FX_DLY,  // toggle compressor / modulation / delay (the Stomp page)
+  ACT_FX_GAT, ACT_FX_WAH, ACT_FX_RVB,  // toggle noise gate / wah slot / reverb (the Stomp 2 page)
   ACT_MUSIC_DOWN, ACT_MUSIC_UP,    // backing-music (Bluetooth/USB/AUX) volume, 0..32
   ACT_PITCH_DOWN, ACT_PITCH_UP,    // pitch shift, -3..+3 semitones
   ACT_PAGE_NEXT,          // cycle all pages
@@ -22,19 +23,20 @@ enum Action : uint8_t {
 };
 
 // Pedal key (0..3 = A..D) -> action, per page.
-static const int PAGE_COUNT = 6;
+static const int PAGE_COUNT = 7;
 static const Action PAGES[PAGE_COUNT][4] = {
   {ACT_PRESET_PREV,     ACT_PRESET_NEXT,      ACT_TUNER,           ACT_PAGE_TOGGLE},
   {ACT_LOOP_REC_STOP,   ACT_LOOP_PLAY_PAUSE,  ACT_LOOP_UNDO_CLEAR, ACT_PAGE_TOGGLE},
   {ACT_FX_COM,          ACT_FX_MOD,           ACT_FX_DLY,          ACT_PAGE_TOGGLE},
+  {ACT_FX_GAT,          ACT_FX_WAH,           ACT_FX_RVB,          ACT_PAGE_TOGGLE},
   {ACT_PRACTICE_PLAY,   ACT_PRACTICE_BPM_DOWN, ACT_PRACTICE_BPM_UP, ACT_PRACTICE_OPTION},
   {ACT_FX_SLOT_A,       ACT_FX_SLOT_B,        ACT_FX_SLOT_C,       ACT_FX_SLOT_D},
   {ACT_MUSIC_DOWN,      ACT_MUSIC_UP,         ACT_PITCH_DOWN,      ACT_PITCH_UP},
 };
-static const char *PAGE_NAMES[PAGE_COUNT] = {"PRESETS", "LOOPER", "STOMP", "PRACTICE", "EFFECTS", "TOOLS"};
+static const char *PAGE_NAMES[PAGE_COUNT] = {"PRESETS", "LOOPER", "STOMP", "STOMP 2", "PRACTICE", "EFFECTS", "TOOLS"};
 // Pages whose keys answer to the touch screen only (no MIDI from the pedal is mapped to them). The pedal's page-toggle key
-// (INPUT_MAP key 4, and ACT_PAGE_TOGGLE on key D) cycles PRESETS -> LOOPER -> STOMP -> PRESETS, and returns from a touch-only page to PRESETS.
-static const bool PAGE_TOUCH_ONLY[PAGE_COUNT] = {false, false, false, true, true, true};
+// (INPUT_MAP key 4, and ACT_PAGE_TOGGLE on key D) cycles PRESETS -> LOOPER -> STOMP -> STOMP 2 -> PRESETS, and returns from a touch-only page to PRESETS.
+static const bool PAGE_TOUCH_ONLY[PAGE_COUNT] = {false, false, false, false, true, true, true};
 static const int PRACTICE_BPM_STEP = 5, MUSIC_STEP = 2;
 
 // Incoming USB-MIDI message -> pedal key. Any channel. A CC counts as a press when value > 0, unless anyValue is set
